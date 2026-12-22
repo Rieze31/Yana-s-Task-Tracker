@@ -1454,7 +1454,7 @@ function Focus({ sounds }) {
 // Queue operations contain only changed fields.
 async function runOp(op) {
   const withoutCompletion = ({ completed_at, ...rest }) => rest
-  const missingCompletion = (err) => err?.code === 'PGRST204' && err.message?.includes('completed_at')
+  const missingCompletion = (err) => ['PGRST204', '42703'].includes(err?.code) && err.message?.includes('completed_at')
   const legacySchema = (err) => (err?.code === 'PGRST204' && /'(priority|parent_id|type)'/.test(err.message || ''))
     || (err?.code === '23514' && err.message?.includes('tasks_type_check'))
   let row = op.row
@@ -1499,6 +1499,19 @@ async function runOp(op) {
     return res.error || (warning ? { warning: true } : null)
   }
   return (await supabase.from('tasks').delete().eq('id', op.id)).error
+}
+
+// Preserve only timestamps actually captured on this device while an older
+// database lacks the column. Never infer dates for existing completed rows.
+const LOCAL_COMPLETIONS = 'yana-pending-completion-dates'
+function readLocalCompletions() {
+  try { return JSON.parse(localStorage.getItem(LOCAL_COMPLETIONS) || '{}') } catch { return {} }
+}
+function saveLocalCompletion(id, stamp) {
+  const dates = readLocalCompletions()
+  if (stamp) dates[id] = stamp
+  else delete dates[id]
+  try { localStorage.setItem(LOCAL_COMPLETIONS, JSON.stringify(dates)) } catch {}
 }
 
 export default function App() {
@@ -1610,10 +1623,14 @@ export default function App() {
         let err
         try { err = await runOp(op) } catch { break }
         if (err?.warning) {
+          const row = op.row || {}
+          if ('completed_at' in row) saveLocalCompletion(op.id, row.completed_at)
           setError('Completion dates need the approved database migration to sync across devices.')
         } else if (err) {
           setError('Changes remain on this device until sync succeeds: ' + err.message)
           break
+        } else if (op.row && 'completed_at' in op.row) {
+          saveLocalCompletion(op.id, null)
         }
         queue.current.shift()
         saveQueue()
@@ -1631,8 +1648,29 @@ export default function App() {
       const { data, error: err } = await supabase.from('tasks').select('*').order('created_at')
       if (err) setError('Could not load tasks: ' + err.message)
       else if (data && requestId === request.current && started === revision.current && !queue.current.length) {
-        replaceTasks(data.map(unpackMetadata))
-        setError('')
+        const local = readLocalCompletions()
+        const rows = data.map(unpackMetadata)
+        let localOnly = false
+        for (const row of rows) {
+          if (!local[row.id]) continue
+          if (row.status !== 'done' || row.completed_at) {
+            saveLocalCompletion(row.id, null)
+          } else if (!('completed_at' in row)) {
+            row.completed_at = local[row.id]
+            localOnly = true
+          } else {
+            // The column is now available. Only sync a date captured at an
+            // actual completion, and only while the server row is still done.
+            const { error: syncError } = await supabase.from('tasks')
+              .update({ completed_at: local[row.id] }).eq('id', row.id).eq('status', 'done')
+            if (!syncError) { row.completed_at = local[row.id]; saveLocalCompletion(row.id, null) }
+            else { row.completed_at = local[row.id]; localOnly = true }
+          }
+        }
+        if (requestId === request.current && started === revision.current && !queue.current.length) {
+          replaceTasks(rows)
+          setError(localOnly ? 'Garden dates are saved on this device until the database column is available.' : '')
+        }
       }
     } catch { /* Keep cached data offline. */ }
     setLoading(false)
