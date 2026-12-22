@@ -20,18 +20,24 @@ export function treeModel(task) {
   const models = Object.keys(TREE_MODELS).map(Number)
   return models[gardenHash(task.id + ':' + (task.completed_at || '')) % models.length]
 }
-export const GLOW_PALETTES = {
-  honey: ['#ffdc78', '#fff2b2'],
-  mint: ['#79f6c0', '#c7ffe5'],
-  sky: ['#79dfff', '#d3f8ff'],
-  lilac: ['#c6a1ff', '#f1ddff'],
-  rose: ['#ff9fce', '#ffe0ed'],
+// Dominant canopy hues sampled from the supplied transparent tree artwork.
+export const TREE_LIGHT_HUES = {
+  1:85, 5:95, 6:85, 9:65, 13:95, 20:55, 21:75, 24:345,
+  27:25, 28:135, 34:85, 35:205, 37:205, 40:195, 41:85,
+  42:15, 43:45, 44:275, 85:205, 106:25, 107:215, 108:185,
 }
-export function treeGlowPalette(model, mode = 'mixed') {
-  if (mode === 'gold') return 'honey'
-  if (mode === 'moonlight') return 'sky'
-  const keys = Object.keys(GLOW_PALETTES)
-  return keys[gardenHash(model) % keys.length]
+function hslHex(h, s, l) {
+  const a = s * Math.min(l, 1-l)
+  const channel = n => {
+    const k = (n + h/30) % 12
+    return Math.round(255 * (l - a * Math.max(-1, Math.min(k-3, 9-k, 1))))
+      .toString(16).padStart(2, '0')
+  }
+  return '#' + channel(0) + channel(8) + channel(4)
+}
+export function treeGlowColors(model) {
+  const hue = TREE_LIGHT_HUES[model] ?? 85
+  return { base: hslHex(hue, .95, .66), highlight: hslHex(hue, .9, .86), tint: hslHex(hue, .9, .57) }
 }
 export function shuffledSlots(count, seed) {
   const slots = Array.from({ length: count }, (_, i) => i)
