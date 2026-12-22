@@ -1,76 +1,72 @@
 import { useMemo, useState } from 'react'
 import { today, fmtLong, fmtMonth, fmtShort, shiftDate, weekStart } from './lib'
-import { gardenEntries, periodStart, movePeriod, splitPlots, treeModel, shuffledSlots, TREE_MODELS, PLOT_CAPACITY, PLOT_SIZES } from './gardenUtils'
+import { gardenEntries, periodStart, movePeriod, treeModel, treePositions, soilLayout, TREE_MODELS } from './gardenUtils'
 
-function readPlotSize() {
+function readExtraSoil() {
   try {
-    const size = Number(localStorage.getItem('yana-garden-plot-size'))
-    return PLOT_SIZES.includes(size) ? size : PLOT_CAPACITY
-  } catch { return PLOT_CAPACITY }
+    return Math.max(0, Math.min(100, Math.floor(Number(localStorage.getItem('yana-garden-extra-soil')) || 0)))
+  } catch { return 0 }
 }
 
-function Plot({ entries, seed, label, compact = false }) {
-  const count = Math.max(entries.length, entries.length ? 1 : 6)
-  const cols = Math.min(6, Math.ceil(Math.sqrt(count * 1.3)))
-  const rows = Math.ceil(count / cols)
-  const slots = shuffledSlots(cols * rows, seed)
-  const point = (x, y) => [(x - y) * 25, (x + y) * 12.5]
-  const corner = (x, y) => point(x - .5, y - .5)
-  const corners = [corner(0, 0), corner(cols, 0), corner(cols, rows), corner(0, rows)]
-  const minX = Math.min(...corners.map(p => p[0])) - 22
-  const maxX = Math.max(...corners.map(p => p[0])) + 22
-  const minY = Math.min(...corners.map(p => p[1])) - 48
-  const maxY = Math.max(...corners.map(p => p[1])) + 20
+function GardenPatch({ entries, extra = 0, seed, groupWeeks = false, compact = false }) {
+  const tiles = soilLayout(entries.length, extra)
+  const trees = treePositions(entries, tiles, seed, groupWeeks)
+  const occupied = new Set(tiles.map(t => `${t.x},${t.y}`))
+  const point = (x, y) => [(x-y)*25, (x+y)*12.5]
+  const corner = (x, y) => point(x-.5, y-.5)
   const poly = points => points.map(p => p.join(',')).join(' ')
-  const down = ([x, y]) => [x, y + 10]
-  const [back, right, front, left] = corners
-  const plants = new Map(entries.map((entry, i) => [slots[i], entry]))
-  const tiles = Array.from({ length: cols * rows }, (_, i) => ({ x: i % cols, y: Math.floor(i / cols), i }))
-    .sort((a, b) => a.x + a.y - b.x - b.y || a.y - b.y)
-  return <svg viewBox={`${minX} ${minY} ${maxX-minX} ${maxY-minY}`} role="img" aria-label={label}
-    className={compact ? 'w-full' : 'mx-auto w-full max-w-md'}>
-    <polygon points={poly([left, front, down(front), down(left)])} fill="#926840" stroke="#735434" />
-    <polygon points={poly([front, right, down(right), down(front)])} fill="#765331" stroke="#684727" />
-    {tiles.map(({ x, y, i }) => {
-      const [cx, cy] = point(x, y)
-      const entry = plants.get(i)
+  const down = ([x,y]) => [x,y+9]
+  const maxX = Math.max(...tiles.map(t => t.x)), maxY = Math.max(...tiles.map(t => t.y))
+  const minX = -maxY*25-48, width = (maxX+maxY)*25+96
+  const minY = -48, height = (maxX+maxY)*12.5+72
+  const svg = <svg viewBox={`${minX} ${minY} ${width} ${height}`} role="img"
+    aria-label={`Garden with ${entries.length} ${entries.length === 1 ? 'tree' : 'trees'} and ${tiles.length} ${tiles.length === 1 ? 'soil tile' : 'soil tiles'}`}
+    style={compact ? undefined : {
+      minWidth: Math.min(2400, Math.max(280, width*.85)),
+      maxHeight: Math.min(650, Math.max(260, Math.sqrt(tiles.length)*125)),
+    }}
+    className={compact ? 'w-full' : 'mx-auto block w-full'}>
+    {tiles.map(({x,y,index}) => {
+      const [cx,cy] = point(x,y)
+      const [back,right,front,left] = [corner(x,y),corner(x+1,y),corner(x+1,y+1),corner(x,y+1)]
+      const entry = trees.get(index)
       const model = entry && treeModel(entry)
-      return <g key={i}>
-        <polygon points={poly([corner(x,y), corner(x+1,y), corner(x+1,y+1), corner(x,y+1)])}
-          fill={['#91c379','#86b96d','#9ac67e'][(x+2*y)%3]} stroke="#77a963" strokeWidth=".65" />
+      return <g key={index}>
+        {!occupied.has(`${x+1},${y}`) && <polygon points={poly([right,front,down(front),down(right)])} fill="#765331" stroke="#634426" />}
+        {!occupied.has(`${x},${y+1}`) && <polygon points={poly([front,left,down(left),down(front)])} fill="#946940" stroke="#735434" />}
+        <polygon points={poly([back,right,front,left])} fill={['#b58a5e','#bc9268','#b98e63'][index%3]} stroke="#987048" strokeWidth=".8" />
+        <path d={`M${cx-12} ${cy+1} l3 1 m18 -5 l3 1`} stroke="#89623e" strokeWidth="1.2" strokeLinecap="round" />
         {entry && <g>
           <title>{TREE_MODELS[model]} for {entry.title}</title>
-          <ellipse cx={cx} cy={cy+3} rx="10" ry="3.5" fill="#477746" opacity=".3" />
-          <image href={`/garden-trees/tree-${model}.webp`} x={cx-19} y={cy-39} width="38" height="42" preserveAspectRatio="xMidYMax meet" />
+          <ellipse cx={cx} cy={cy+3} rx="11" ry="4" fill="#5f4228" opacity=".3" />
+          <image href={`/garden-trees/tree-${model}.webp`} x={cx-23} y={cy-48} width="46" height="51" preserveAspectRatio="xMidYMax meet" />
         </g>}
       </g>
     })}
   </svg>
+  return compact ? svg : <div className="overflow-auto" style={{ maxHeight: '70vh' }}>{svg}</div>
 }
 
 export default function Garden({ tasks }) {
   const [period, setPeriod] = useState('daily')
   const [anchor, setAnchor] = useState(today)
-  const [capacity, setCapacity] = useState(readPlotSize)
+  const [extra, setExtra] = useState(readExtraSoil)
   const { dated, undated } = useMemo(() => gardenEntries(tasks), [tasks])
   const start = periodStart(anchor, period), end = movePeriod(start, period, 1)
   const entries = dated.filter(t => t.localDate >= start && t.localDate < end)
   const label = period === 'daily' ? fmtLong(start) : period === 'weekly'
-    ? `${fmtShort(start)} – ${fmtShort(shiftDate(end,-1))}, ${start.slice(0,4)}`
+    ? `${fmtShort(start)} – ${fmtShort(shiftDate(end,-1))}`
     : period === 'monthly' ? fmtMonth(start.slice(0,7)) : start.slice(0,4)
-  const groups = period === 'monthly'
-    ? [...new Set(entries.map(t => weekStart(t.localDate)))].map(w => ({ key: w, entries: entries.filter(t => weekStart(t.localDate) === w) }))
-    : [{ key: start, entries }]
-  const changeCapacity = value => {
-    const size = Number(value)
-    if (!PLOT_SIZES.includes(size)) return
-    setCapacity(size)
-    try { localStorage.setItem('yana-garden-plot-size', String(size)) } catch {}
+  const weeks = period === 'monthly' ? [...new Set(entries.map(t => weekStart(t.localDate)))] : []
+  const changeExtra = value => {
+    const next = Math.max(0, Math.min(100, value))
+    setExtra(next)
+    try { localStorage.setItem('yana-garden-extra-soil', String(next)) } catch {}
   }
   return <section className="space-y-4" aria-labelledby="garden-title">
     <div>
       <h2 id="garden-title" className="text-2xl font-bold">Garden</h2>
-      <p className="text-mute">Each completed task grows a randomly selected tree.</p>
+      <p className="text-mute">Each completed task plants a tree in your garden.</p>
     </div>
     <div className="grid grid-cols-4 gap-1 rounded-2xl border border-line bg-surface p-1">
       {['daily','weekly','monthly','yearly'].map(p => <button key={p} aria-pressed={period === p}
@@ -87,33 +83,33 @@ export default function Garden({ tasks }) {
         <p role="status" className="font-semibold text-accent">{entries.length} {entries.length === 1 ? 'completion' : 'completions'}</p>
         <button className="btn-ghost" onClick={() => setAnchor(today())}>Current period</button>
       </div>
-      <label className="flex flex-wrap items-center gap-2 text-sm text-mute">
-        Trees per plot
-        <select className="field w-auto" value={capacity} onChange={e => changeCapacity(e.target.value)}>
-          {PLOT_SIZES.map(size => <option key={size} value={size}>{size}</option>)}
-        </select>
-      </label>
+      {period !== 'yearly' && <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm text-mute">Extra soil tiles</span>
+        <button className="btn-ghost" aria-label="Remove extra soil tile" disabled={!extra} onClick={() => changeExtra(extra-1)}>−</button>
+        <span aria-live="polite">{extra}</span>
+        <button className="btn-ghost" aria-label="Add extra soil tile" disabled={extra >= 100} onClick={() => changeExtra(extra+1)}>+</button>
+        <button className="btn-ghost" onClick={() => changeExtra(0)}>Auto size</button>
+      </div>}
     </div>
     {period === 'yearly' ? <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
       {Array.from({length:12}, (_,i) => {
         const month = start.slice(0,4) + '-' + String(i+1).padStart(2,'0')
-        const plants = entries.filter(t => t.localDate.startsWith(month))
+        const trees = entries.filter(t => t.localDate.startsWith(month))
         return <button key={month} className="card p-3 text-left" onClick={() => { setAnchor(month+'-01'); setPeriod('monthly') }}>
-          <Plot entries={plants.slice(0,capacity)} seed={month} label={`Garden preview for ${fmtMonth(month)}`} compact />
+          <GardenPatch entries={trees} seed={month} compact />
           <span className="block font-bold">{fmtMonth(month)}</span>
-          <span className="text-sm text-mute">{plants.length} completed</span>
+          <span className="text-sm text-mute">{trees.length} completed</span>
         </button>
       })}
-    </div> : entries.length === 0 ? <div className="card p-8 text-center">
-      <Plot entries={[]} seed={start} label="An empty grass plot" />
-      <p className="font-semibold">Your garden is ready to grow.</p>
-      <p className="text-mute">Complete a task during this period to plant a tree.</p>
-    </div> : <div className="grid gap-3 sm:grid-cols-2">
-      {groups.flatMap(group => splitPlots(group.entries, capacity).map((plot,i) => <div key={group.key+'-'+i} className="card p-4">
-        <h3 className="font-bold">{period === 'monthly' ? `Week of ${fmtShort(group.key)}` : 'Garden plot'} {i+1}</h3>
-        <Plot entries={plot} seed={group.key+'-'+i} label={`Plot with ${plot.length} trees`} />
-        <p className="text-sm text-mute">{plot.length} {plot.length === 1 ? 'tree' : 'trees'}</p>
-      </div>))}
+    </div> : <div className="card space-y-3 p-4 sm:p-5">
+      <GardenPatch entries={entries} extra={extra} seed={start} groupWeeks={period === 'monthly'} />
+      <p className="text-sm text-mute">
+        {entries.length} {entries.length === 1 ? 'tree' : 'trees'} · {Math.max(1, entries.length)+extra} {Math.max(1, entries.length)+extra === 1 ? 'soil tile' : 'soil tiles'}
+      </p>
+      {!entries.length && <p className="text-mute">Complete a task to plant your first tree.</p>}
+      {weeks.length > 0 && <ul className="flex flex-wrap gap-3 text-sm text-mute" aria-label="Trees by week">
+        {weeks.map(w => <li key={w}>Week of {fmtShort(w)} · {entries.filter(t => weekStart(t.localDate) === w).length} trees</li>)}
+      </ul>}
     </div>}
     {undated.length > 0 && <p className="text-sm text-mute">{undated.length} completed {undated.length === 1 ? 'task has' : 'tasks have'} no completion date and {undated.length === 1 ? 'is' : 'are'} excluded from period views.</p>}
   </section>

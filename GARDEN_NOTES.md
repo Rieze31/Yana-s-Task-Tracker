@@ -16,25 +16,23 @@ reading subjects and chapters. Follow parent IDs to distinguish them. Only
 done rows with a valid completion timestamp produce a tree. Count undated done
 rows separately and exclude them from period views.
 
-## Periods and plots
+## Periods and soil
 
 Convert instants to the device's local calendar date. Weeks start Monday and
-end Sunday. Monthly views group trees by Monday-starting week, restricted to
-the month. Yearly shows twelve monthly previews, each opening its month.
-Previous, next and current period use local calendar arithmetic.
+end Sunday. Monthly views group trees by Monday-starting week within one patch.
+Yearly shows twelve monthly previews, each opening its month. Previous, next
+and current period use local calendar arithmetic.
 
-Daily and weekly split trees into additional plots at the selected capacity
-of 6, 12, 18 or 24. The default is 12. Monthly splits each week separately.
-Yearly previews display up to the selected capacity and the full month count.
-Capacity is a device preference. Plot dimensions adapt to the number of trees.
-Placement is shuffled using the period and plot index.
+Daily, weekly and monthly views each show one connected patch. Its soil tile
+count grows with the number of completed tasks. A user can add up to 100
+extra bare tiles or return to automatic sizing. This preference is local to
+the device. An empty garden starts with one soil tile.
 
-Choose a model from the ordered `TREE_MODELS` list in `src/gardenUtils.js`
+Choose a tree from the ordered `TREE_MODELS` list in `src/gardenUtils.js`
 using `gardenHash(id + ":" + completed_at)` modulo model count. The hash and
-shuffle algorithms in that file define the shared visual behavior. This keeps
-randomized models consistent across devices without another database column.
-Models 88–91 from the supplied reference are excluded. Each completion adds
-one tree. Re-completing a task records a new instant and may select a new model.
+shuffle algorithms in that file define shared visual behavior. Models 88–91
+from the supplied reference are excluded. Each completion adds one tree.
+Re-completing a task records a new instant and may select a new model.
 
 ## Synchronization
 

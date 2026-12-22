@@ -1,15 +1,13 @@
 import { iso, shiftDate, shiftMonth, weekStart, isGardenTask } from './lib.js'
 
-export const PLOT_CAPACITY = 12
-export const PLOT_SIZES = [6, 12, 18, 24]
 // Models selected from the supplied reference. Models 88–91 are excluded.
 export const TREE_MODELS = {
   1: 'Cedar', 5: 'Lemon Tree', 6: 'Triplets', 9: 'Cherry Blossom',
   13: 'Chinese Pine', 20: 'Ginkgo', 21: 'Wisteria', 24: 'Candy Tree',
-  27: 'Maple', 28: 'Baobab', 31: 'Chinese Bamboo', 34: 'Apple Tree',
+  27: 'Maple', 28: 'Baobab', 34: 'Apple Tree',
   35: 'Starry Tree', 37: 'Moon Tree', 40: 'Blue Oak Tree', 41: 'Oak Tree',
   42: 'Pink Oak Tree', 43: 'Yellow Oak Tree', 44: 'Purple Oak Tree',
-  76: 'Camellia', 83: 'Osmanthus', 85: 'Wishing Tree', 109: 'Snowflake Bush',
+  85: 'Wishing Tree', 106: 'Mooncake Tree', 107: 'Cloud Moon Tree', 108: 'Spooky Tree',
 }
 export function gardenHash(value) {
   let hash = 2166136261
@@ -56,13 +54,32 @@ export function gardenEntries(tasks) {
   dated.sort((a, b) => a.completed_at.localeCompare(b.completed_at) || a.id.localeCompare(b.id))
   return { dated, undated }
 }
-export function splitPlots(entries, capacity = PLOT_CAPACITY) {
-  const size = PLOT_SIZES.includes(capacity) ? capacity : PLOT_CAPACITY
-  return Array.from({ length: Math.ceil(entries.length / size) }, (_, i) =>
-    entries.slice(i * size, (i + 1) * size))
+// One connected patch with exactly one tile per tree, plus optional bare soil.
+export function soilLayout(treeCount, extra = 0) {
+  const bare = Math.max(0, Math.min(100, Math.floor(Number(extra) || 0)))
+  const count = Math.max(1, treeCount) + bare
+  const cols = Math.ceil(Math.sqrt(count * 1.25))
+  return Array.from({ length: count }, (_, i) => ({
+    x: i % cols, y: Math.floor(i / cols), index: i,
+  })).sort((a, b) => a.x + a.y - b.x - b.y || a.y - b.y)
 }
-export function plantType(id) {
-  let hash = 0
-  for (const ch of String(id)) hash = ((hash * 31) + ch.charCodeAt(0)) >>> 0
-  return hash % 3
+export function treePositions(entries, tiles, seed, groupWeeks = false) {
+  if (!groupWeeks) {
+    const slots = shuffledSlots(tiles.length, seed)
+    return new Map(entries.map((entry, i) => [tiles[slots[i]].index, entry]))
+  }
+  const positions = new Map()
+  const weeks = new Map()
+  for (const entry of entries) {
+    const week = weekStart(entry.localDate)
+    if (!weeks.has(week)) weeks.set(week, [])
+    weeks.get(week).push(entry)
+  }
+  let offset = 0
+  for (const [week, group] of weeks) {
+    const slots = shuffledSlots(group.length, seed + week)
+    group.forEach((entry, i) => positions.set(tiles[offset + slots[i]].index, entry))
+    offset += group.length
+  }
+  return positions
 }
