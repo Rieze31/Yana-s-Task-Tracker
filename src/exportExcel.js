@@ -150,6 +150,26 @@ export async function exportExcel(allTasks) {
     }
   })
 
+  const byId = new Map(allTasks.map((t) => [t.id, t]))
+  const rootOf = (task) => {
+    const seen = new Set([task.id])
+    let root = task
+    while (root.parent_id && byId.has(root.parent_id) && !seen.has(root.parent_id)) {
+      seen.add(root.parent_id)
+      root = byId.get(root.parent_id)
+    }
+    return root
+  }
+  const wsSubs = wb.addWorksheet('Daily Subtasks', { views: [{ state: 'frozen', ySplit: 1 }] })
+  wsSubs.columns = [
+    { header: 'Task', width: 32 }, { header: 'Subtask', width: 32 },
+    { header: 'Status', width: 15 }, { header: 'Date', width: 15 }, { header: 'Notes', width: 36 },
+  ]
+  styleHeader(wsSubs.getRow(1))
+  allTasks.filter((t) => t.parent_id && rootOf(t).type === 'daily').forEach((t) => {
+    wsSubs.addRow([rootOf(t).title, t.title, LABEL[t.status] || t.status, t.task_date || '', t.notes || ''])
+  })
+
   // Projects Sheet
   const wsProj = wb.addWorksheet('Projects & Subtasks', { views: [{ state: 'frozen', ySplit: 1 }] })
   wsProj.columns = [
@@ -184,6 +204,9 @@ export async function exportExcel(allTasks) {
     { header: 'Status', width: 14 },
     { header: 'Subject / Notes', width: 34 },
     { header: 'Date Added', width: 16 },
+    { header: 'Chapter', width: 36 },
+    { header: 'Chapter Status', width: 16 },
+    { header: 'Deadline', width: 24 },
   ]
   styleHeader(wsRead.getRow(1))
   readings.forEach((r) => {
@@ -197,6 +220,11 @@ export async function exportExcel(allTasks) {
     if (r.status === 'done') {
       statusCell.fill = fill(SOFT.done)
       statusCell.font = { bold: true, color: { argb: argb(COLOR.done) } }
+    }
+    for (const chapter of subtasksMap[r.id] || []) {
+      wsRead.addRow([r.title, '', r.notes || '', '', chapter.title,
+        chapter.status === 'done' ? 'Completed' : 'To read',
+        chapter.deadline ? new Date(chapter.deadline).toLocaleString() : ''])
     }
   })
 

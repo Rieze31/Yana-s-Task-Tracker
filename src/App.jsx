@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase, configured } from './supabase'
+import { applyOperation, replay, descendants, isPending, CACHE_KEY, QUEUE_KEY } from './sync'
+import { readPreferences } from './preferences'
 import { exportExcel } from './exportExcel'
 import { VERSES, QUOTES } from './content'
 import {
@@ -7,7 +9,7 @@ import {
   today, shiftDate, shiftMonth,
   fmtLong, fmtMonth, fmtShort, fmtTime,
   countBy, fmtDeadline, splitDeadline, joinDeadline, isOverdue, ding,
-  packMetadata, unpackMetadata,
+  unpackMetadata, calendarDates, isReportTask, isGardenTask, completionPatch, weekStart, unlockAudio, scheduleDing,
 } from './lib'
 
 const TITLE = "Baby Yana's Task Tracker"
@@ -645,8 +647,7 @@ function CalendarView({ tasks, subsOf, onSelectDate }) {
   const tasksByDate = useMemo(() => {
   const map = {}
   tasks.forEach((t) => {
-    const d = dueDate(t) || t.task_date   // due date wins, else scheduled date
-    if (d) (map[d] = map[d] || []).push(t)
+    calendarDates(t).forEach((d) => (map[d] = map[d] || []).push(t))
   })
   return map
 }, [tasks])
@@ -868,6 +869,7 @@ function MonthlyReport({ tasks }) {
   const months = Array.from({ length: 12 }, (_, i) => {
     const month = String(i + 1).padStart(2, '0')
     const items = tasks.filter((task) => {
+      if (!isReportTask(task)) return false
       // Look for task_month (e.g., "2026-01") first!
       const date = task.task_month || task.task_date || task.created_at?.slice(0, 10)
       return date && date.slice(0, 4) === String(year) && date.slice(5, 7) === month
@@ -892,7 +894,7 @@ function MonthlyReport({ tasks }) {
   const pct = total ? Math.round(((totals.done || 0) / total) * 100) : 0
   const maxMonth = Math.max(1, ...months.map((m) => m.total))
   const [selectedMonth, setSelectedMonth] = useState(today().slice(0, 7))
-  const selected = months.find((m) => m.key === selectedMonth) || months[Math.max(0, Number(today().slice(5, 7)) - 1)]
+  const selected = months.find((m) => m.key === selectedMonth) || months[0]
 
   const ring = (percent, color = '#e8e8e8') => ({
     background: `conic-gradient(${color} ${percent * 3.6}deg, #2e2e2e ${percent * 3.6}deg 360deg)`,
@@ -1256,6 +1258,7 @@ function Focus() {
   const [left, setLeft] = useState(init.left)
   const [endAt, setEndAt] = useState(init.endAt)
   const [sessions, setSessions] = useState(init.sessions)
+  const [drafts, setDrafts] = useState({ focus: String(durations.focus), short: String(durations.short) })
 
   const total = durations[mode] * 60
   const mmss = `${String(Math.floor(left / 60)).padStart(2, '0')}:${String(left % 60).padStart(2, '0')}`
@@ -1272,13 +1275,13 @@ function Focus() {
 
   useEffect(() => {
     if (!endAt) return
+    const cancel = readPreferences().sounds && endAt > Date.now()
+      ? scheduleDing((endAt - Date.now()) / 1000) : () => {}
     const tick = () => {
-      const seconds = Math.max(0, Math.round((endAt - Date.now()) / 1000))
+      const seconds = Math.max(0, Math.ceil((endAt - Date.now()) / 1000))
       setLeft(seconds)
       if (seconds === 0) {
         setEndAt(null)
-        ding()
-        setTimeout(ding, 700)
         if (mode === 'focus') setSessions((n) => n + 1)
       }
     }
@@ -1286,6 +1289,7 @@ function Focus() {
     const id = setInterval(tick, 250)
     document.addEventListener('visibilitychange', tick)
     return () => {
+      cancel()
       clearInterval(id)
       document.removeEventListener('visibilitychange', tick)
     }
@@ -1305,12 +1309,15 @@ function Focus() {
   const changeDuration = (targetMode, value) => {
     const max = targetMode === 'focus' ? 180 : 60
     const parsed = Number(value)
-    if (!Number.isInteger(parsed) || parsed < 1 || parsed > max) return
+    const valid = Number.isInteger(parsed) && parsed >= 1 && parsed <= max
+    setDrafts((d) => ({ ...d, [targetMode]: String(valid ? parsed : durations[targetMode]) }))
+    if (!valid) return
     setDurations((current) => ({ ...current, [targetMode]: parsed }))
     if (mode === targetMode && !endAt) setLeft(parsed * 60)
   }
 
   const start = () => {
+    unlockAudio()
     const seconds = left > 0 ? left : total
     setLeft(seconds)
     setEndAt(Date.now() + seconds * 1000)
@@ -1348,9 +1355,10 @@ function Focus() {
             min="1"
             max="180"
             step="1"
-            value={durations.focus}
+            value={drafts.focus}
             disabled={Boolean(endAt)}
-            onChange={(event) => changeDuration('focus', event.target.value)}
+            onChange={(event) => setDrafts((d) => ({ ...d, focus: event.target.value }))}
+            onBlur={(event) => changeDuration('focus', event.target.value)}
             aria-label="Focus duration in minutes"
           />
         </label>
@@ -1362,9 +1370,10 @@ function Focus() {
             min="1"
             max="60"
             step="1"
-            value={durations.short}
+            value={drafts.short}
             disabled={Boolean(endAt)}
-            onChange={(event) => changeDuration('short', event.target.value)}
+            onChange={(event) => setDrafts((d) => ({ ...d, short: event.target.value }))}
+            onBlur={(event) => changeDuration('short', event.target.value)}
             aria-label="Break duration in minutes"
           />
         </label>
@@ -1412,53 +1421,37 @@ function Focus() {
 /* =========================================================================
    10. MAIN APP
    ========================================================================= */
-/* ---------- Offline-safe sync queue (same behavior as the mobile app) ---------- */
-const QUEUE_KEY = 'yana-sync-queue'
-
-const safeInsert = (row) => ({
-  id: row.id,
-  title: row.title,
-  status: row.status,
-  type: 'daily',
-  task_date: row.task_date || today(),
-  due_time: row.due_time || null,
-  deadline: row.deadline || null,
-  notes: packMetadata(row),
-})
-const safePatch = (m) => ({
-  title: m.title,
-  status: m.status,
-  task_date: m.task_date || today(),
-  due_time: m.due_time || null,
-  deadline: m.deadline || null,
-  notes: packMetadata(m),
-})
-
+// Queue operations contain only changed fields.
 async function runOp(op) {
-  let res
+  const withoutCompletion = ({ completed_at, ...rest }) => rest
+  const missingCompletion = (err) => err?.code === 'PGRST204' && err.message?.includes('completed_at')
   if (op.action === 'insert') {
-    res = await supabase.from('tasks').insert(op.row)
-    if (res.error?.code === '23505') return null // already saved
-    if (res.error) res = await supabase.from('tasks').insert(safeInsert(op.row))
-  } else if (op.action === 'update') {
-    res = await supabase.from('tasks').update(op.row).eq('id', op.id)
-    if (res.error) res = await supabase.from('tasks').update(safePatch(op.full)).eq('id', op.id)
-  } else {
-    res = await supabase.from('tasks').delete().eq('id', op.id)
+    let res = await supabase.from('tasks').insert(op.row)
+    if (missingCompletion(res.error)) {
+      res = await supabase.from('tasks').insert(withoutCompletion(op.row))
+      return res.error || { warning: true }
+    }
+    return res.error?.code === '23505' ? null : res.error
   }
-  return res.error
+  if (op.action === 'update') {
+    let res = await supabase.from('tasks').update(op.row).eq('id', op.id)
+    if (missingCompletion(res.error)) {
+      res = await supabase.from('tasks').update(withoutCompletion(op.row)).eq('id', op.id)
+      return res.error || { warning: true }
+    }
+    return res.error
+  }
+  return (await supabase.from('tasks').delete().eq('id', op.id)).error
 }
 
 export default function App() {
   const [tasks, setTasks] = useState(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem('yana-tasks-cache') || '[]')
-      return saved.map(unpackMetadata)
-    } catch {
-      return []
-    }
+      const saved = JSON.parse(localStorage.getItem(CACHE_KEY) || '[]').map(unpackMetadata)
+      const pending = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]')
+      return replay(saved, pending)
+    } catch { return [] }
   })
-
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [online, setOnline] = useState(navigator.onLine)
@@ -1466,6 +1459,26 @@ export default function App() {
   const [view, setView] = useState('daily')
   const [layout, setLayout] = useState('list')
   const [day, setDay] = useState(today())
+  const [currentDay, setCurrentDay] = useState(today)
+  const [, setClock] = useState(0)
+  useEffect(() => {
+    const tick = () => {
+      setClock((n) => n + 1)
+      setCurrentDay((old) => {
+        const next = today()
+        if (old !== next) setDay((selected) => selected === old ? next : selected)
+        return next
+      })
+    }
+    const timer = setInterval(tick, 15000)
+    document.addEventListener('visibilitychange', tick)
+    window.addEventListener('focus', tick)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', tick)
+      window.removeEventListener('focus', tick)
+    }
+  }, [])
   const [filter, setFilter] = useState('all')
   const [sort, setSort] = useState('soon')
   const [q, setQ] = useState('')
@@ -1489,15 +1502,10 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPop)
   }, [])
 
-  useEffect(() => {
-    try {
-      localStorage.setItem('yana-tasks-cache', JSON.stringify(tasks))
-    } catch {}
-  }, [tasks])
-
   const tasksRef = useRef(tasks)
-  tasksRef.current = tasks
   const flushing = useRef(false)
+  const revision = useRef(0)
+  const request = useRef(0)
   const queue = useRef(null)
   if (queue.current === null) {
     try { queue.current = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]') } catch { queue.current = [] }
@@ -1505,8 +1513,11 @@ export default function App() {
   const saveQueue = () => {
     try { localStorage.setItem(QUEUE_KEY, JSON.stringify(queue.current)) } catch {}
   }
-
-  // Push pending changes to Supabase, oldest first
+  const replaceTasks = (rows) => {
+    tasksRef.current = rows
+    setTasks(rows)
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify(rows)) } catch {}
+  }
   const flush = async () => {
     if (!configured || flushing.current) return queue.current.length === 0
     flushing.current = true
@@ -1514,37 +1525,32 @@ export default function App() {
       while (queue.current.length) {
         const op = queue.current[0]
         let err
-        try { err = await runOp(op) } catch (e) { err = { message: String(e?.message || e) } }
-        if (err) {
-          if (err.code) {
-            // Supabase answered and said no (permissions, bad column...). Don't retry forever.
-            queue.current.shift()
-            setError(`Could not save a change: ${err.message}`)
-          } else break // no network, try again later
-        } else queue.current.shift()
+        try { err = await runOp(op) } catch { break }
+        if (err?.warning) {
+          setError('Completion dates need the approved database migration to sync across devices.')
+        } else if (err) {
+          setError('Changes remain on this device until sync succeeds: ' + err.message)
+          break
+        }
+        queue.current.shift()
         saveQueue()
       }
-    } finally {
-      flushing.current = false
-    }
-    saveQueue()
+    } finally { flushing.current = false }
     return queue.current.length === 0
   }
-
   const load = async () => {
-    if (!configured) return setLoading(false)
-    const clean = await flush()
-    if (!clean) return setLoading(false)
+    if (!configured) { setLoading(false); return }
+    if (!(await flush())) { setLoading(false); return }
+    const started = revision.current
+    const requestId = ++request.current
     try {
       const { data, error: err } = await supabase.from('tasks').select('*').order('created_at')
-      if (err) setError(`Could not load tasks: ${err.message}`)
-      else if (data) {
-        setTasks(data.map(unpackMetadata))
+      if (err) setError('Could not load tasks: ' + err.message)
+      else if (data && requestId === request.current && started === revision.current && !queue.current.length) {
+        replaceTasks(data.map(unpackMetadata))
         setError('')
       }
-    } catch {
-      // offline: keep cached data
-    }
+    } catch { /* Keep cached data offline. */ }
     setLoading(false)
   }
   const loadRef = useRef(load)
@@ -1552,16 +1558,15 @@ export default function App() {
 
   useEffect(() => {
     loadRef.current()
+    let refreshTimer
 
     const channel = configured
       ? supabase
           .channel('tasks-live')
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, (payload) => {
-            setTasks((list) => {
-              if (payload.eventType === 'DELETE') return list.filter((t) => t.id !== payload.old.id)
-              const row = unpackMetadata(payload.new)
-              return list.some((t) => t.id === row.id) ? list.map((t) => (t.id === row.id ? row : t)) : [...list, row]
-            })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'tasks' }, () => {
+            revision.current++
+            clearTimeout(refreshTimer)
+            refreshTimer = setTimeout(() => loadRef.current(), 500)
           })
           .subscribe()
       : null
@@ -1580,8 +1585,13 @@ export default function App() {
     window.addEventListener('offline', handleOffline)
     window.addEventListener('focus', handleVisible)
     document.addEventListener('visibilitychange', handleVisible)
+    const retry = setInterval(() => {
+      if (navigator.onLine && queue.current.length) loadRef.current()
+    }, 15000)
 
     return () => {
+      clearTimeout(refreshTimer)
+      clearInterval(retry)
       window.removeEventListener('online', handleOnline)
       window.removeEventListener('offline', handleOffline)
       window.removeEventListener('focus', handleVisible)
@@ -1590,34 +1600,34 @@ export default function App() {
     }
   }, [])
 
-  const enqueue = (op) => {
-    if (!configured) return
-    queue.current.push(op)
-    saveQueue()
-    if (navigator.onLine) flush()
+  const commitOperation = (op) => {
+    revision.current++
+    if (configured) {
+      queue.current.push(op)
+      saveQueue()
+    }
+    replaceTasks(applyOperation(tasksRef.current, op))
+    if (configured && navigator.onLine) void flush()
   }
-
-  // Add task / reading / subtask. Returns the new row so sub-tasks can reference it.
   const add = (row) => {
-    const id = crypto.randomUUID ? crypto.randomUUID() : `id-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`
-    const newRow = { ...row, id, priority: row.priority || 'medium', created_at: new Date().toISOString() }
-    setTasks((prev) => [...prev, newRow])
-    enqueue({ action: 'insert', id, row: newRow })
+    const id = crypto.randomUUID()
+    const now = new Date().toISOString()
+    const newRow = { ...row, id, priority: row.priority || 'medium', created_at: now,
+      ...(row.status === 'done' && row.type !== 'reading' ? { completed_at: now } : {}) }
+    commitOperation({ action: 'insert', id, row: newRow })
     return newRow
   }
-
   const update = (id, patch) => {
-    if (patch.status === 'done') ding()
-    const existing = tasksRef.current.find((t) => t.id === id) || {}
-    setTasks((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)))
-    enqueue({ action: 'update', id, row: patch, full: { ...existing, ...patch } })
+    const existing = tasksRef.current.find((t) => t.id === id)
+    if (!existing) return
+    const byId = new Map(tasksRef.current.map((t) => [t.id, t]))
+    const next = isGardenTask(existing, byId) ? completionPatch(existing, patch) : patch
+    if (patch.status === 'done' && existing.status !== 'done' && readPreferences().sounds) ding()
+    commitOperation({ action: 'update', id, row: next })
   }
-
   const remove = (id) => {
-    const kids = tasksRef.current.filter((t) => t.parent_id === id)
-    setTasks((prev) => prev.filter((t) => t.id !== id && t.parent_id !== id))
-    kids.forEach((k) => enqueue({ action: 'delete', id: k.id }))
-    enqueue({ action: 'delete', id })
+    for (const child of descendants(tasksRef.current, id)) commitOperation({ action: 'delete', id: child })
+    commitOperation({ action: 'delete', id })
   }
 
   const addSubtask = (parent, title, extra = {}) =>
@@ -1649,13 +1659,11 @@ export default function App() {
   const readingsList = useMemo(() => tasks.filter((t) => t.type === 'reading' && !t.parent_id), [tasks])
   const openObj = openId ? tasks.find((t) => t.id === openId) : null
 
-  const isToday = day === today()
-  // Unfinished overdue tasks keep showing on today's list until they're done
-  const isCarry = (t) => isToday && t.status !== 'done' && isOverdue(t)
+  const isToday = day === currentDay
   // Tasks stay visible from their scheduled date through their due date
   const inDay = useMemo(
-    () => dailyTasks.filter((t) => showsOn(t, day) || isCarry(t)),
-    [dailyTasks, day, isToday], // eslint-disable-line react-hooks/exhaustive-deps
+    () => dailyTasks.filter((t) => showsOn(t, day)),
+    [dailyTasks, day],
   )
   const [showPrev, setShowPrev] = useState(true)
   const searching = q.trim() !== ''
@@ -1679,10 +1687,10 @@ export default function App() {
     if (!isToday || searching) return []
     return dailyTasks
       .filter((t) => t.status !== 'done' && effDate(t) && effDate(t) < day && !showsOn(t, day))
-      .filter((t) => !isCarry(t))
+      .filter((t) => !overdueOnly || isOverdue(t))
       .filter((t) => filter === 'all' || t.status === filter)
       .sort(SORTS.soon)
-  }, [dailyTasks, isToday, searching, day, filter]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [dailyTasks, isToday, searching, day, filter, overdueOnly])
 
   const counts = countBy(baseTasks)
   const shownTasks = filter === 'all' ? baseTasks : baseTasks.filter((t) => t.status === filter)
@@ -1769,6 +1777,7 @@ export default function App() {
       )}
 
       <div className="min-w-0 flex-1">
+        <div hidden={view !== 'focus' || Boolean(openObj)}><Focus /></div>
         {openObj ? (
           openObj.type === 'reading' ? (
             <ReadingDetail
@@ -1805,8 +1814,6 @@ export default function App() {
         {view === 'report' && <MonthlyReport tasks={tasks} />}
 
         {view === 'readings' && <Readings items={readingsList} subsOf={subsOf} onAdd={add} onOpen={openItem} />}
-
-        {view === 'focus' && <Focus />}
 
         {view === 'daily' && (
           <>
