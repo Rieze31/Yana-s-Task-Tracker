@@ -3,6 +3,7 @@ import { supabase, configured, demoMode } from './supabase'
 import { applyOperation, replay, descendants, CACHE_KEY, QUEUE_KEY } from './sync'
 import { readPreferences, savePreferences, PREFERENCES_KEY } from './preferences'
 import { Icon } from './Icon'
+import Sidebar from './Sidebar'
 import Garden from './Garden.jsx'
 import Settings from './Settings'
 import { exportExcel } from './exportExcel'
@@ -76,7 +77,7 @@ function Check({ on, onClick, label, size = 'h-6 w-6' }) {
       onClick={onClick}
       className="relative grid h-11 w-11 shrink-0 place-items-center rounded-full"
     >
-      <span aria-hidden="true" className={`relative rounded-full border-2 ${size} ${on ? 'border-accent bg-accent' : 'border-mute'}`}>
+      <span aria-hidden="true" className={`relative rounded-md border-2 ${size} ${on ? 'border-accent bg-accent' : 'border-line'}`}>
       {on && (
         <span className="absolute left-1/2 top-[46%] h-[9px] w-[5px] -translate-x-1/2 -translate-y-1/2 rotate-45 border-b-2 border-r-2 border-ink" />
       )}
@@ -196,7 +197,7 @@ function Welcome({ onClose }) {
 
         <div className="mt-3 rounded-2xl border border-gold/40 bg-raised p-4 text-left sm:p-5">
           <p className="text-xs font-semibold text-gold">Bible Verse</p>
-          <p className="mt-2 font-serif text-base italic leading-relaxed text-cream sm:text-lg">
+          <p className="mt-2 font-sans text-base italic leading-relaxed text-cream sm:text-lg">
             &ldquo;{verse.text}&rdquo;
           </p>
           <p className="mt-2 text-right text-xs font-bold text-gold">
@@ -320,7 +321,7 @@ function TaskForm({ period, task, onSave, onCancel }) {
   const labelCls = 'flex min-w-0 flex-col gap-1.5 text-xs font-medium text-silver'
 
   return (
-    <form onSubmit={submit} className={editing ? 'w-full' : 'card p-4 sm:p-5'}>
+    <form onSubmit={submit} className={`task-form ${editing ? 'w-full' : 'card p-4 sm:p-5'}`}>
       <input
         className="field !bg-ink text-base font-semibold"
         value={f.title}
@@ -445,7 +446,7 @@ function TaskForm({ period, task, onSave, onCancel }) {
    ========================================================================= */
 const PRI_TEXT = { high: 'text-danger', medium: 'text-gold', low: 'text-silver' }
 
-function TaskRow({ task, subs, showDate, board, onOpen, onUpdate }) {
+function TaskRow({ task, subs, showDate, board, selected, onOpen, onUpdate }) {
   const done = task.status === 'done'
   const overdue = isOverdue(task) && !done
   const pri = PRI[task.priority || 'medium']
@@ -460,8 +461,6 @@ function TaskRow({ task, subs, showDate, board, onOpen, onUpdate }) {
   if (subs.length) bits.push({ t: `${subDone}/${subs.length} sub-tasks`, cls: 'text-silver' })
   if (task.status === 'doing') bits.push({ t: 'Doing', style: { color: sc('doing') } })
 
-  const cardBorder = task.priority === 'high' && !done ? 'bg-danger/5' : 'border-line bg-surface'
-
   return (
     <li
       role="button"
@@ -475,8 +474,7 @@ function TaskRow({ task, subs, showDate, board, onOpen, onUpdate }) {
           onOpen()
         }
       }}
-      style={redBorder(task)}
-      className={`card flex cursor-pointer items-center gap-3 p-3.5 transition hover:border-accent ${cardBorder} ${done ? 'opacity-70' : ''}`}
+      className={`task-row flex cursor-pointer items-center gap-2 px-2 py-2 transition-colors ${done ? 'task-row-done' : ''} ${selected ? 'task-row-selected' : ''}`}
     >
       <Check
         on={done}
@@ -496,7 +494,8 @@ function TaskRow({ task, subs, showDate, board, onOpen, onUpdate }) {
           </div>
         )}
       </div>
-      <span className={`shrink-0 text-xs font-bold ${PRI_TEXT[task.priority || 'medium']}`}>{pri.short}</span>
+      <span className={`priority-tag hidden shrink-0 sm:inline-flex ${PRI_TEXT[task.priority || 'medium']}`}>{pri.short}</span>
+      <Icon name="next" className="task-chevron shrink-0 text-mute" />
     </li>
   )
 }
@@ -532,7 +531,7 @@ function TaskDetail({ task, subs, onBack, onUpdate, onRemove, onAddSub }) {
         <button type="button" className="btn-ghost" onClick={onBack}>Back</button>
       </div>
 
-      <div className="card p-4 sm:p-5" style={redBorder(task)}>
+      <div className="card p-4 sm:p-5">
         {editing ? (
           <TaskForm
             period={task.task_date}
@@ -592,8 +591,8 @@ function TaskDetail({ task, subs, onBack, onUpdate, onRemove, onAddSub }) {
                   className="min-h-[44px] rounded-lg border px-1 text-xs font-bold transition"
                   style={
                     task.status === s
-                      ? { background: sc(s), borderColor: sc(s), color: '#ffffff' }
-                      : { borderColor: '#2e2e2e', color: '#8a8a8a' }
+                      ? { background: 'var(--primary)', borderColor: 'var(--primary)', color: 'var(--primary-ink)' }
+                      : { borderColor: 'rgb(var(--color-line))', color: 'rgb(var(--color-silver))' }
                   }
                 >
                   {LABEL[s]}
@@ -1556,10 +1555,22 @@ export default function App() {
   const [overdueOnly, setOverdueOnly] = useState(false)
   const [busy, setBusy] = useState(false)
   const [openId, setOpenId] = useState(null)
+  const [showCreate, setShowCreate] = useState(false)
+  const [previewId, setPreviewId] = useState(null)
+  const [desktopLayout, setDesktopLayout] = useState(() => window.matchMedia('(min-width: 1024px)').matches)
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 1024px)')
+    const change = () => setDesktopLayout(media.matches)
+    media.addEventListener('change', change)
+    return () => media.removeEventListener('change', change)
+  }, [])
 
   // Open a task or subject as its own page; the browser/phone back button closes it
   const openItem = (id) => {
-    window.history.pushState({ yana: id }, '')
+    setPreviewId(id)
+    setShowCreate(false)
+    if (window.history.state?.yana) window.history.replaceState({ yana: id }, '')
+    else window.history.pushState({ yana: id }, '')
     window.scrollTo(0, 0)
     setOpenId(id)
   }
@@ -1568,7 +1579,7 @@ export default function App() {
     else setOpenId(null)
   }
   useEffect(() => {
-    const onPop = () => setOpenId(null)
+    const onPop = (event) => setOpenId(event.state?.yana || null)
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
@@ -1777,6 +1788,12 @@ export default function App() {
   const dayCounts = countBy(inDay)
   const dayPct = inDay.length ? Math.round(((dayCounts.done || 0) / inDay.length) * 100) : 0
   const cols = filter === 'all' ? ORDER : [filter]
+  const previewObj = desktopLayout && view === 'daily' && !showCreate && !openObj
+    ? shownTasks.find(t => t.id === previewId) || shownTasks[0] : null
+  useEffect(() => {
+    if (previewObj && previewObj.id !== previewId) setPreviewId(previewObj.id)
+  }, [previewObj, previewId])
+  const activeObj = openObj || previewObj
 
   const downloadReport = async () => {
     setBusy(true)
@@ -1790,6 +1807,7 @@ export default function App() {
 
   const goTab = (tabName) => {
     setOpenId(null)
+    setShowCreate(false)
     setView(tabName)
     setFilter('all')
     setQ('')
@@ -1797,6 +1815,28 @@ export default function App() {
 
   const navigation = [['daily', 'Planner'], ['calendar', 'Calendar'], ['garden', 'Garden'], ['report', 'Report'], ['more', 'More']]
   const selectedNav = ['readings', 'focus', 'settings'].includes(view) ? 'more' : view
+  const pageTitle = view === 'daily' ? (isToday ? 'Today' : 'Planner') :
+    ({ calendar: 'Calendar', garden: 'Garden', report: 'Report', readings: 'Readings',
+      focus: 'Focus timer', settings: 'Settings', more: 'More' }[view] || 'Planner')
+  const startCreate = () => {
+    if (window.history.state?.yana) window.history.replaceState({}, '')
+    setOpenId(null)
+    setShowCreate(true)
+  }
+  const saveNewTask = (data, subList) => {
+    const parent = add({ type: 'daily', ...data })
+    subList.forEach((t) => addSubtask(parent, t))
+    setShowCreate(false)
+  }
+  const detailContent = activeObj ? (
+    activeObj.type === 'reading' ? (
+      <ReadingDetail key={activeObj.id} subject={activeObj} chapters={subsOf[activeObj.id] || []}
+        onBack={closeItem} onUpdate={update} onRemove={remove} onAddChapter={addChapter} />
+    ) : (
+      <TaskDetail key={activeObj.id} task={activeObj} subs={subsOf[activeObj.id] || []}
+        onBack={closeItem} onUpdate={update} onRemove={remove} onAddSub={addSubtask} />
+    )
+  ) : null
 
   const renderItem = (t, board, withDate = false) => (
     <TaskRow
@@ -1804,6 +1844,7 @@ export default function App() {
       task={t}
       subs={subsOf[t.id] || []}
       board={board}
+      selected={(openId || previewObj?.id) === t.id}
       showDate={withDate || searching || (isOverdue(t) && t.status !== 'done')}
       onOpen={() => openItem(t.id)}
       onUpdate={update}
@@ -1811,17 +1852,25 @@ export default function App() {
   )
 
   return (
-    <main className="app-content mx-auto flex min-h-[100dvh] w-full max-w-5xl flex-col px-3 pb-10 pt-[calc(1rem+env(safe-area-inset-top))] sm:px-6 sm:pt-8">
+    <div className="app-shell">
+      <Sidebar view={view} query={q} onNavigate={goTab} onSearch={(value) => {
+        setOpenId(null); setShowCreate(false); setView('daily'); setQ(value)
+      }} />
+    <main className="app-content">
       {welcome && <Welcome onClose={() => setWelcome(false)} />}
 
-      <header className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      <header className="workspace-header">
         <div className="min-w-0">
-          <h1 className="text-xl font-bold tracking-tight text-cream sm:text-3xl">{TITLE}</h1>
+          <p className="mobile-brand">{TITLE}</p>
+          <div className="flex items-center gap-3">
+            <h1 className="page-title">{pageTitle}</h1>
+            {view === 'daily' && <span className="count-badge">{inDay.length}</span>}
+          </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 sm:flex">
-          <button onClick={downloadReport} disabled={!tasks.length || busy} className="btn-ghost text-xs">
-            {busy ? 'Preparing...' : 'Export Excel'}
+        <div>
+          <button onClick={downloadReport} disabled={!tasks.length || busy} className="btn-ghost export-button">
+            <Icon name="download" />{busy ? 'Preparing...' : 'Export Excel'}
           </button>
         </div>
       </header>
@@ -1857,29 +1906,9 @@ export default function App() {
         </div>
       )}
 
-      <div className="min-w-0 flex-1">
+      <div className={`workspace-grid ${view === 'daily' || openObj ? 'has-detail-panel' : ''}`}>
+      <div className={`workspace-primary ${openObj ? 'has-open-detail' : ''}`}>
         <div hidden={view !== 'focus' || Boolean(openObj)}><Focus sounds={preferences.sounds} /></div>
-        {openObj ? (
-          openObj.type === 'reading' ? (
-            <ReadingDetail
-              subject={openObj}
-              chapters={subsOf[openObj.id] || []}
-              onBack={closeItem}
-              onUpdate={update}
-              onRemove={remove}
-              onAddChapter={addChapter}
-            />
-          ) : (
-            <TaskDetail
-              task={openObj}
-              subs={subsOf[openObj.id] || []}
-              onBack={closeItem}
-              onUpdate={update}
-              onRemove={remove}
-              onAddSub={addSubtask}
-            />
-          )
-        ) : (
         <>
         {view === 'calendar' && (
           <CalendarView
@@ -1911,7 +1940,7 @@ export default function App() {
 
         {view === 'daily' && (
           <>
-            <section className="mb-4 space-y-2">
+            <section className="planner-date mb-4 space-y-2">
               <div className="flex items-center gap-2">
                 <button className="btn-ghost shrink-0" aria-label="Previous day" onClick={() => setDay(shiftDate(day, -1))}>
                   Prev
@@ -1922,28 +1951,33 @@ export default function App() {
                 </button>
               </div>
 
-              <div className="flex gap-2">
+              <div className="date-actions">
+                <details className="date-picker">
+                  <summary aria-label="Pick a date"><Icon name="calendar" /></summary>
                 <input
-                  className="field min-w-0 flex-1 sm:!w-auto sm:flex-none"
+                  className="field"
                   type="date"
                   value={day}
-                  onChange={(e) => e.target.value && setDay(e.target.value)}
+                  onChange={(e) => {
+                    if (e.target.value) setDay(e.target.value)
+                    e.target.closest('details').open = false
+                  }}
                   aria-label="Pick a date"
                 />
+                </details>
                 <button className="btn-ghost shrink-0" onClick={() => setDay(today())}>Today</button>
               </div>
             </section>
 
-            <TaskForm
-              key={day}
-              period={day}
-              onSave={(data, subList) => {
-                const parent = add({ type: 'daily', ...data })
-                subList.forEach((t) => addSubtask(parent, t))
-              }}
-            />
+            {!showCreate && <button type="button" className="add-task-trigger" onClick={startCreate}>
+              <Icon name="plus" /> Add new task
+            </button>}
+            {showCreate && <div className="lg:hidden">
+              <TaskForm key={day} period={day} onSave={saveNewTask} />
+              <button className="btn-ghost mt-2" onClick={() => setShowCreate(false)}>Cancel</button>
+            </div>}
 
-            <div className="card mb-4 mt-5 p-3.5">
+            <div className="planner-progress mb-4 mt-5 p-3.5">
               <div className="mb-1.5 flex items-center justify-between gap-2 text-xs font-semibold text-silver">
                 <span>Progress for this day</span>
                 <span className="text-accent">{dayCounts.done || 0} of {inDay.length} ({dayPct}%)</span>
@@ -1951,16 +1985,11 @@ export default function App() {
               <ProgressBar pct={dayPct} />
             </div>
 
-            <div className="mb-4 space-y-3">
-              <input
-                className="field sm:max-w-sm"
-                type="search"
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="Search tasks and sub-tasks"
-                aria-label="Search tasks"
-              />
-
+            <input className="field mobile-task-search mb-3 lg:hidden" type="search" value={q}
+              onChange={(e) => setQ(e.target.value)} placeholder="Search tasks and sub-tasks" aria-label="Search tasks" />
+            <details className="planner-options mb-4">
+              <summary><Icon name="settings" /> View options</summary>
+            <div className="mt-3 space-y-3">
               <div className="flex flex-wrap items-center gap-3">
                 <select
                   className="field min-w-[10rem] flex-1 text-xs font-bold sm:!w-auto sm:flex-none"
@@ -1997,8 +2026,9 @@ export default function App() {
                 </label>
               </div>
             </div>
+            </details>
 
-            <div className="no-scrollbar mb-4 flex gap-2 overflow-x-auto" role="tablist" aria-label="Filter by status">
+            <div className="status-filters no-scrollbar mb-4 flex gap-2 overflow-x-auto" role="tablist" aria-label="Filter by status">
               {['all', ...ORDER].map((s) => (
                 <button
                   key={s}
@@ -2018,20 +2048,6 @@ export default function App() {
 
             {searching && <p className="mb-3 text-xs text-mute">Searching across all daily tasks.</p>}
 
-            {previous.length > 0 && (
-              <div className="mb-4">
-                <button
-                  type="button"
-                  onClick={() => setShowPrev((v) => !v)}
-                  className="mb-1 flex w-full items-center justify-between py-2 text-left"
-                >
-                  <span className="font-extrabold text-silver">Previous ({previous.length})</span>
-                  <span className="text-xs font-bold text-mute">{showPrev ? 'Hide' : 'Show'}</span>
-                </button>
-                {showPrev && <ul className="space-y-2.5">{previous.map((t) => renderItem(t, false, true))}</ul>}
-              </div>
-            )}
-
             {loading && !tasks.length ? (
               <p className="py-12 text-center text-xs text-mute">Loading your tasks...</p>
             ) : layout === 'list' ? (
@@ -2046,7 +2062,7 @@ export default function App() {
                   <h3 className="mb-1 py-2 font-extrabold text-silver">
                     {isToday ? 'Today' : fmtShort(day)} ({shownTasks.length})
                   </h3>
-                  <ul className="space-y-2.5">{shownTasks.map((t) => renderItem(t, false))}</ul>
+              <ul className="task-list">{shownTasks.map((t) => renderItem(t, false))}</ul>
                 </div>
               )
             ) : (
@@ -2075,15 +2091,44 @@ export default function App() {
                 })}
               </div>
             )}
+            {previous.length > 0 && (
+              <div className="mb-4">
+                <button
+                  type="button"
+                  onClick={() => setShowPrev((v) => !v)}
+                  className="mb-1 flex w-full items-center justify-between py-2 text-left"
+                >
+                  <span className="font-extrabold text-silver">Previous ({previous.length})</span>
+                  <span className="text-xs font-bold text-mute">{showPrev ? 'Hide' : 'Show'}</span>
+                </button>
+                {showPrev && <ul className="task-list">{previous.map((t) => renderItem(t, false, true))}</ul>}
+              </div>
+            )}
+
           </>
         )}
         </>
-        )}
+      </div>
+      {(view === 'daily' || openObj) && <aside className={`detail-panel ${openObj ? 'is-open' : ''}`} aria-label="Task details">
+        <div className="detail-panel-heading">
+          <h2>{showCreate ? 'New task' : openObj?.type === 'reading' ? 'Subject details' : 'Task details'}</h2>
+          {openObj && <button className="btn-ghost desktop-close" onClick={closeItem} aria-label="Close details">Close</button>}
+        </div>
+        {detailContent || (showCreate ? <>
+          <TaskForm key={day} period={day} onSave={saveNewTask} />
+          <button className="btn-ghost mt-3" onClick={() => setShowCreate(false)}>Cancel</button>
+        </> : <div className="detail-empty">
+          <span className="detail-empty-icon"><Icon name="daily" /></span>
+          <p>Select a task to view its details.</p>
+          <button className="btn-secondary" onClick={startCreate}><Icon name="plus" /> New task</button>
+        </div>)}
+      </aside>}
       </div>
 
       <footer className="mt-10 border-t border-line pt-5 text-center text-xs text-mute">
         &copy; {new Date().getFullYear()} Baby Yana&rsquo;s Task Tracker | Made by Your Baby Riz
       </footer>
     </main>
+    </div>
   )
 }
