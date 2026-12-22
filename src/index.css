@@ -75,3 +75,20 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+:root[data-size="large"] { font-size: 112.5%; }
+:root[data-size="larger"] { font-size: 125%; }
+.settings-input { min-height: 24px; width: 24px; height: 24px; flex: none; accent-color: rgb(var(--color-accent)); }
+:root[data-contrast="true"] {
+  --color-line: 84 105 89; --color-mute: 44 61 49; --color-silver: 28 43 33;
+}
+:root[data-theme="dark"][data-contrast="true"] {
+  --color-line: 151 176 154; --color-mute: 218 232 218; --color-silver: 234 244 234;
+}
+@media (prefers-contrast: more) {
+  :root { --color-line: 84 105 89; --color-mute: 44 61 49; --color-silver: 28 43 33; }
+  :root[data-theme="dark"] { --color-line: 151 176 154; --color-mute: 218 232 218; --color-silver: 234 244 234; }
+}
+:root[data-motion="reduced"] *, :root[data-motion="reduced"] *::before, :root[data-motion="reduced"] *::after {
+  scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important;
+}

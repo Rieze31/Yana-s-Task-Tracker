@@ -100,7 +100,9 @@ export function scheduleDing(delay = 0) {
       nodes.push(o)
       o.onended = () => { o.disconnect(); g.disconnect() }
     })
-    return () => nodes.forEach((o) => { try { o.stop() } catch {} })
+    return () => {
+      if (ctx.currentTime < t - 0.05) nodes.forEach((o) => { try { o.stop() } catch {} })
+    }
   } catch { return () => {} }
 }
 export function ding() { scheduleDing() }

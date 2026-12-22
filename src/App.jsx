@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase, configured } from './supabase'
 import { applyOperation, replay, descendants, isPending, CACHE_KEY, QUEUE_KEY } from './sync'
-import { readPreferences } from './preferences'
+import { readPreferences, savePreferences, PREFERENCES_KEY } from './preferences'
 import { Icon } from './Icon'
 import Garden from './Garden'
+import Settings from './Settings'
 import { exportExcel } from './exportExcel'
 import { VERSES, QUOTES } from './content'
 import {
@@ -1237,7 +1238,7 @@ function readFocusDurations() {
   }
 }
 
-function Focus() {
+function Focus({ sounds }) {
   const [durations, setDurations] = useState(readFocusDurations)
   const [init] = useState(() => {
     let s = {}
@@ -1279,7 +1280,7 @@ function Focus() {
 
   useEffect(() => {
     if (!endAt) return
-    const cancel = readPreferences().sounds && endAt > Date.now()
+    const cancel = sounds && endAt > Date.now()
       ? scheduleDing((endAt - Date.now()) / 1000) : () => {}
     const tick = () => {
       const seconds = Math.max(0, Math.ceil((endAt - Date.now()) / 1000))
@@ -1297,7 +1298,7 @@ function Focus() {
       clearInterval(id)
       document.removeEventListener('visibilitychange', tick)
     }
-  }, [endAt, mode])
+  }, [endAt, mode, sounds])
 
   useEffect(() => {
     document.title = endAt ? `${mmss} · ${MODES[mode][0]}` : TITLE
@@ -1449,6 +1450,19 @@ async function runOp(op) {
 }
 
 export default function App() {
+  const [preferences, setPreferences] = useState(readPreferences)
+  useEffect(() => {
+    const sync = (e) => {
+      if (e.type !== 'storage' || e.key === PREFERENCES_KEY || e.key === null) setPreferences(readPreferences())
+    }
+    window.addEventListener('storage', sync)
+    window.addEventListener('yana-preferences-change', sync)
+    return () => {
+      window.removeEventListener('storage', sync)
+      window.removeEventListener('yana-preferences-change', sync)
+    }
+  }, [])
+  const changePreferences = (next) => { setPreferences(next); savePreferences(next) }
   const [tasks, setTasks] = useState(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(CACHE_KEY) || '[]').map(unpackMetadata)
@@ -1775,7 +1789,7 @@ export default function App() {
       )}
 
       <div className="min-w-0 flex-1">
-        <div hidden={view !== 'focus' || Boolean(openObj)}><Focus /></div>
+        <div hidden={view !== 'focus' || Boolean(openObj)}><Focus sounds={preferences.sounds} /></div>
         {openObj ? (
           openObj.type === 'reading' ? (
             <ReadingDetail
@@ -1811,6 +1825,7 @@ export default function App() {
 
         {view === 'report' && <MonthlyReport tasks={tasks} />}
         {view === 'garden' && <Garden tasks={tasks} />}
+        {view === 'settings' && <Settings preferences={preferences} onChange={changePreferences} />}
 
         {view === 'more' && (
           <section className="space-y-3">
