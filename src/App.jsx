@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { supabase, configured } from './supabase'
-import { applyOperation, replay, descendants, isPending, CACHE_KEY, QUEUE_KEY } from './sync'
+import { supabase, configured, demoMode } from './supabase'
+import { applyOperation, replay, descendants, CACHE_KEY, QUEUE_KEY } from './sync'
 import { readPreferences, savePreferences, PREFERENCES_KEY } from './preferences'
 import { Icon } from './Icon'
-import Garden from './Garden'
+import Garden from './Garden.jsx'
 import Settings from './Settings'
 import { exportExcel } from './exportExcel'
 import { VERSES, QUOTES } from './content'
@@ -12,7 +12,7 @@ import {
   today, shiftDate, shiftMonth,
   fmtLong, fmtMonth, fmtShort, fmtTime,
   countBy, fmtDeadline, splitDeadline, joinDeadline, isOverdue, ding,
-  unpackMetadata, calendarDates, isReportTask, isGardenTask, completionPatch, weekStart, unlockAudio, scheduleDing,
+  packMetadata, unpackMetadata, calendarDates, isReportTask, isGardenTask, completionPatch, unlockAudio, scheduleDing,
 } from './lib'
 
 const TITLE = "Baby Yana's Task Tracker"
@@ -91,6 +91,35 @@ function ProgressBar({ pct }) {
       <div className="h-full rounded-full bg-accent transition-all duration-300" style={{ width: `${pct}%` }} />
     </div>
   )
+}
+
+function ConfirmDelete({ title, onCancel, onConfirm }) {
+  const cancelRef = useRef(null)
+  const dialogRef = useRef(null)
+  useEffect(() => {
+    const previous = document.activeElement
+    cancelRef.current?.focus()
+    return () => previous?.focus?.()
+  }, [])
+  const onKeyDown = (e) => {
+    if (e.key === 'Escape') { e.stopPropagation(); onCancel() }
+    if (e.key === 'Tab') {
+      const buttons = dialogRef.current.querySelectorAll('button')
+      if (e.shiftKey && document.activeElement === buttons[0]) { e.preventDefault(); buttons[buttons.length - 1].focus() }
+      else if (!e.shiftKey && document.activeElement === buttons[buttons.length - 1]) { e.preventDefault(); buttons[0].focus() }
+    }
+  }
+  return <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4">
+    <div ref={dialogRef} role="alertdialog" aria-modal="true" aria-labelledby="delete-title" onKeyDown={onKeyDown}
+      className="card w-full max-w-sm space-y-4 p-5">
+      <h2 id="delete-title" className="text-lg font-bold">{title}</h2>
+      <p className="text-mute">This will permanently remove the item and its children.</p>
+      <div className="flex flex-wrap justify-end gap-2">
+        <button ref={cancelRef} className="btn-ghost" onClick={onCancel}>Cancel</button>
+        <button className="btn-primary" onClick={onConfirm}>Delete</button>
+      </div>
+    </div>
+  </div>
 }
 
 function PriorityPicker({ value, onChange }) {
@@ -474,6 +503,7 @@ function TaskRow({ task, subs, showDate, board, onOpen, onUpdate }) {
 
 function TaskDetail({ task, subs, onBack, onUpdate, onRemove, onAddSub }) {
   const [editing, setEditing] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const [text, setText] = useState('')
 
   useEffect(() => {
@@ -578,12 +608,7 @@ function TaskDetail({ task, subs, onBack, onUpdate, onRemove, onAddSub }) {
               <button
                 type="button"
                 className="rounded-lg px-3 py-2 text-xs font-semibold text-danger hover:bg-raised"
-                onClick={() => {
-                  if (window.confirm('Delete this task and its sub-tasks?')) {
-                    onRemove(task.id)
-                    onBack()
-                  }
-                }}
+                onClick={() => setConfirmDelete(true)}
               >
                 Delete
               </button>
@@ -591,6 +616,8 @@ function TaskDetail({ task, subs, onBack, onUpdate, onRemove, onAddSub }) {
           </>
         )}
       </div>
+      {confirmDelete && <ConfirmDelete title="Delete this task and its sub-tasks?" onCancel={() => setConfirmDelete(false)}
+        onConfirm={() => { onRemove(task.id); onBack() }} />}
 
       <div className="card p-4 sm:p-5">
         <div className="mb-2 flex items-center justify-between">
@@ -1092,6 +1119,7 @@ function Readings({ items, subsOf, onAdd, onOpen }) {
 
 function ReadingDetail({ subject, chapters, onBack, onUpdate, onRemove, onAddChapter }) {
   const [editing, setEditing] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const [eTitle, setETitle] = useState(subject.title)
   const [eNotes, setENotes] = useState(subject.notes || '')
   const [text, setText] = useState('')
@@ -1150,12 +1178,7 @@ function ReadingDetail({ subject, chapters, onBack, onUpdate, onRemove, onAddCha
               <button
                 type="button"
                 className="rounded-lg px-3 py-2 text-xs font-semibold text-danger hover:bg-raised"
-                onClick={() => {
-                  if (window.confirm('Delete this subject and its chapters?')) {
-                    onRemove(subject.id)
-                    onBack()
-                  }
-                }}
+                onClick={() => setConfirmDelete(true)}
               >
                 Delete
               </button>
@@ -1209,6 +1232,8 @@ function ReadingDetail({ subject, chapters, onBack, onUpdate, onRemove, onAddCha
           <p className="text-xs text-mute">Deadline is optional.</p>
         </form>
       </div>
+      {confirmDelete && <ConfirmDelete title="Delete this subject and its chapters?" onCancel={() => setConfirmDelete(false)}
+        onConfirm={() => { onRemove(subject.id); onBack() }} />}
     </section>
   )
 }
@@ -1430,21 +1455,48 @@ function Focus({ sounds }) {
 async function runOp(op) {
   const withoutCompletion = ({ completed_at, ...rest }) => rest
   const missingCompletion = (err) => err?.code === 'PGRST204' && err.message?.includes('completed_at')
+  const legacySchema = (err) => (err?.code === 'PGRST204' && /'(priority|parent_id|type)'/.test(err.message || ''))
+    || (err?.code === '23514' && err.message?.includes('tasks_type_check'))
+  let row = op.row
+  let warning = false
   if (op.action === 'insert') {
-    let res = await supabase.from('tasks').insert(op.row)
+    let res = await supabase.from('tasks').insert(row)
     if (missingCompletion(res.error)) {
-      res = await supabase.from('tasks').insert(withoutCompletion(op.row))
-      return res.error || { warning: true }
+      warning = true
+      row = withoutCompletion(row)
+      res = await supabase.from('tasks').insert(row)
     }
-    return res.error?.code === '23505' ? null : res.error
+    if (legacySchema(res.error)) {
+      const { priority, parent_id, ...rest } = row
+      res = await supabase.from('tasks').insert({ ...rest, type: 'daily', notes: packMetadata(op.row) })
+      if (missingCompletion(res.error)) {
+        warning = true
+        res = await supabase.from('tasks').insert(withoutCompletion({ ...rest, type: 'daily', notes: packMetadata(op.row) }))
+      }
+    }
+    return res.error?.code === '23505' ? null : res.error || (warning ? { warning: true } : null)
   }
   if (op.action === 'update') {
-    let res = await supabase.from('tasks').update(op.row).eq('id', op.id)
-    if (missingCompletion(res.error)) {
-      res = await supabase.from('tasks').update(withoutCompletion(op.row)).eq('id', op.id)
-      return res.error || { warning: true }
+    if (op.full?._legacyMetadata && ['notes', 'priority', 'type', 'parent_id'].some(key => key in row)) {
+      const { priority, parent_id, type, ...rest } = row
+      row = { ...rest, notes: packMetadata(op.full) }
     }
-    return res.error
+    let res = await supabase.from('tasks').update(row).eq('id', op.id)
+    if (missingCompletion(res.error)) {
+      warning = true
+      row = withoutCompletion(row)
+      res = await supabase.from('tasks').update(row).eq('id', op.id)
+    }
+    if (legacySchema(res.error) && op.full) {
+      const { priority, parent_id, type, ...rest } = row
+      row = { ...rest, notes: packMetadata(op.full) }
+      res = await supabase.from('tasks').update(row).eq('id', op.id)
+      if (missingCompletion(res.error)) {
+        warning = true
+        res = await supabase.from('tasks').update(withoutCompletion(row)).eq('id', op.id)
+      }
+    }
+    return res.error || (warning ? { warning: true } : null)
   }
   return (await supabase.from('tasks').delete().eq('id', op.id)).error
 }
@@ -1473,6 +1525,7 @@ export default function App() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [online, setOnline] = useState(navigator.onLine)
+  const onlineRef = useRef(online)
   const [welcome, setWelcome] = useState(true)
   const [view, setView] = useState('daily')
   const [layout, setLayout] = useState('list')
@@ -1537,10 +1590,10 @@ export default function App() {
     try { localStorage.setItem(CACHE_KEY, JSON.stringify(rows)) } catch {}
   }
   const flush = async () => {
-    if (!configured || flushing.current) return queue.current.length === 0
+    if (!configured || !onlineRef.current || flushing.current) return queue.current.length === 0
     flushing.current = true
     try {
-      while (queue.current.length) {
+      while (queue.current.length && onlineRef.current) {
         const op = queue.current[0]
         let err
         try { err = await runOp(op) } catch { break }
@@ -1558,6 +1611,7 @@ export default function App() {
   }
   const load = async () => {
     if (!configured) { setLoading(false); return }
+    if (!onlineRef.current) { setLoading(false); return }
     if (!(await flush())) { setLoading(false); return }
     const started = revision.current
     const requestId = ++request.current
@@ -1590,21 +1644,28 @@ export default function App() {
       : null
 
     const handleOnline = () => {
+      onlineRef.current = true
       setOnline(true)
       loadRef.current()
     }
-    const handleOffline = () => setOnline(false)
+    const handleOffline = () => { onlineRef.current = false; setOnline(false) }
+    const handleDemoConnection = (event) => {
+      if (!demoMode) return
+      if (event.detail) handleOnline()
+      else handleOffline()
+    }
     // Refetch whenever you come back to this tab, like the mobile app does on resume
     const handleVisible = () => {
-      if (document.visibilityState === 'visible' && navigator.onLine) loadRef.current()
+      if (document.visibilityState === 'visible' && onlineRef.current) loadRef.current()
     }
 
     window.addEventListener('online', handleOnline)
     window.addEventListener('offline', handleOffline)
+    window.addEventListener('yana-demo-connection', handleDemoConnection)
     window.addEventListener('focus', handleVisible)
     document.addEventListener('visibilitychange', handleVisible)
     const retry = setInterval(() => {
-      if (navigator.onLine && queue.current.length) loadRef.current()
+      if (onlineRef.current && queue.current.length) loadRef.current()
     }, 15000)
 
     return () => {
@@ -1612,6 +1673,7 @@ export default function App() {
       clearInterval(retry)
       window.removeEventListener('online', handleOnline)
       window.removeEventListener('offline', handleOffline)
+      window.removeEventListener('yana-demo-connection', handleDemoConnection)
       window.removeEventListener('focus', handleVisible)
       document.removeEventListener('visibilitychange', handleVisible)
       if (channel) supabase.removeChannel(channel)
@@ -1625,7 +1687,7 @@ export default function App() {
       saveQueue()
     }
     replaceTasks(applyOperation(tasksRef.current, op))
-    if (configured && navigator.onLine) void flush()
+    if (configured && onlineRef.current) void flush()
   }
   const add = (row) => {
     const id = crypto.randomUUID()
@@ -1641,7 +1703,7 @@ export default function App() {
     const byId = new Map(tasksRef.current.map((t) => [t.id, t]))
     const next = isGardenTask(existing, byId) ? completionPatch(existing, patch) : patch
     if (patch.status === 'done' && existing.status !== 'done' && readPreferences().sounds) ding()
-    commitOperation({ action: 'update', id, row: next })
+    commitOperation({ action: 'update', id, row: next, full: { ...existing, ...next } })
   }
   const remove = (id) => {
     for (const child of descendants(tasksRef.current, id)) commitOperation({ action: 'delete', id: child })
@@ -1763,6 +1825,13 @@ export default function App() {
           </button>
         </div>
       </header>
+      {demoMode && <aside className="card mb-4 flex flex-wrap items-center gap-2 p-3" aria-label="Local test controls">
+        <strong>Local test data</strong>
+        <button className="btn-ghost" onClick={() => window.dispatchEvent(new CustomEvent('yana-demo-connection', { detail: !online }))}>
+          {online ? 'Simulate offline' : 'Reconnect'}
+        </button>
+        <button className="btn-ghost" onClick={() => loadRef.current()}>Refresh test server</button>
+      </aside>}
 
       <nav className="app-tabs mb-5 grid grid-cols-5 gap-1 sm:rounded-2xl sm:border sm:border-line sm:bg-surface sm:p-1" aria-label="Main navigation">
         {navigation.map(([v, label]) => (

@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs'
-import { ORDER, LABEL, COLOR, iso, countBy } from './lib'
+import { ORDER, LABEL, COLOR, iso, countBy } from './lib.js'
 
 const argb = (hex) => 'FF' + hex.replace('#', '').toUpperCase()
 const fill = (c) => ({ type: 'pattern', pattern: 'solid', fgColor: { argb: c } })
@@ -67,7 +67,7 @@ function styleHeader(row) {
   })
 }
 
-export async function exportExcel(allTasks) {
+export function buildWorkbook(allTasks) {
   const wb = new ExcelJS.Workbook()
   const dailyTasks = allTasks.filter((t) => t.type === 'daily' && !t.parent_id).sort((a, b) => (b.task_date || '').localeCompare(a.task_date || ''))
   const projectTasks = allTasks.filter((t) => t.type === 'project')
@@ -228,6 +228,11 @@ export async function exportExcel(allTasks) {
     }
   })
 
+  return wb
+}
+
+export async function exportExcel(allTasks) {
+  const wb = buildWorkbook(allTasks)
   const buf = await wb.xlsx.writeBuffer()
   const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
   const url = URL.createObjectURL(blob)

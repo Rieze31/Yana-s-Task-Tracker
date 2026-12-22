@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { gardenEntries, movePeriod, periodStart, splitPlots, plantType } from '../src/garden.js'
+import { gardenEntries, movePeriod, periodStart, splitPlots, plantType } from '../src/gardenUtils.js'
 test('period navigation crosses year and week boundaries', () => {
   assert.equal(periodStart('2027-01-03','weekly'),'2026-12-28')
   assert.equal(movePeriod('2026-12-28','weekly',1),'2027-01-04')

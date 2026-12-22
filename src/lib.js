@@ -29,9 +29,10 @@ export const joinDeadline = (date, time) => date ? new Date(`${date}T${time || '
 export const dueDate = (t) => t.deadline ? splitDeadline(t.deadline)[0] : ''
 export const isOverdue = (t, now = new Date()) => {
   if (t.status === 'done') return false
-  if (t.deadline) return new Date(t.deadline).getTime() < now.getTime()
+  if (t.deadline && new Date(t.deadline).getTime() < now.getTime()) return true
   if (!t.task_date) return false
   if (t.due_time) return new Date(`${t.task_date}T${t.due_time.slice(0, 5)}`).getTime() < now.getTime()
+  if (t.deadline) return false
   return t.task_date < iso(now)
 }
 export const calendarDates = (t) => [...new Set([t.task_date, dueDate(t)].filter(Boolean))]
@@ -75,7 +76,7 @@ export function unpackMetadata(row) {
       notes = notes.replace(match[0], '').trim()
     } catch {}
   }
-  return { ...row, notes: notes || null, priority, type, parent_id }
+  return { ...row, notes: notes || null, priority, type, parent_id, ...(match ? { _legacyMetadata: true } : {}) }
 }
 let ctx
 export function unlockAudio() {

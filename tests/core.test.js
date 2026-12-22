@@ -16,6 +16,7 @@ test('scheduled times and deadlines determine overdue status', () => {
   assert.equal(isOverdue({ ...t, status: 'done' }, now), false)
   assert.equal(isOverdue({ ...t, due_time: '14:00' }, now), false)
   assert.equal(isOverdue({ ...t, due_time: null }, now), false)
+  assert.equal(isOverdue({ ...t, deadline: new Date(2026, 11, 23, 12).toISOString() }, now), true)
 })
 test('calendar includes scheduled and local deadline dates once', () => {
   const deadline = new Date(2026, 11, 24, 12).toISOString()

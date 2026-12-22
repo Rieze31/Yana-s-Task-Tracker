@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { today, fmtLong, fmtMonth, fmtShort, shiftDate, weekStart } from './lib'
-import { gardenEntries, periodStart, movePeriod, splitPlots, plantType, PLOT_CAPACITY } from './garden'
+import { gardenEntries, periodStart, movePeriod, splitPlots, plantType, PLOT_CAPACITY } from './gardenUtils'
 
 function Flower({ type }) {
   return <g strokeLinecap="round" strokeLinejoin="round">
