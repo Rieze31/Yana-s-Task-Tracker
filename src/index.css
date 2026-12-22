@@ -101,6 +101,17 @@
 .detail-panel-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 14px; }
 .detail-panel-heading h2 { font-size: 1.5rem; font-weight: 700; }
 .detail-panel .card { background: transparent; border-color: rgb(var(--color-line)); }
+.delete-dialog-backdrop {
+  position: fixed; inset: 0; z-index: 100; display: grid; place-items: center;
+  padding: max(16px, env(safe-area-inset-top, 0px)) 16px max(16px, env(safe-area-inset-bottom, 0px));
+  background: rgb(0 0 0 / .6);
+}
+.delete-dialog {
+  display: grid; gap: 16px; width: min(100%, 400px); padding: 20px;
+  border: 1px solid rgb(var(--color-line)); border-radius: 20px;
+  background: rgb(var(--color-surface)); color: rgb(var(--color-cream));
+  box-shadow: 0 16px 48px rgb(0 0 0 / .25);
+}
 .detail-empty { display: grid; justify-items: start; gap: 14px; color: rgb(var(--color-mute)); padding: 18px 0; }
 .detail-empty-icon, .brand-mark {
   display: grid; place-items: center; width: 42px; height: 42px; border-radius: 12px;

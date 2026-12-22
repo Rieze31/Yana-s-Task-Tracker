@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { supabase, configured, demoMode } from './supabase'
 import { applyOperation, replay, descendants, CACHE_KEY, QUEUE_KEY } from './sync'
 import { readPreferences, savePreferences, PREFERENCES_KEY } from './preferences'
@@ -110,17 +111,17 @@ function ConfirmDelete({ title, onCancel, onConfirm }) {
       else if (!e.shiftKey && document.activeElement === buttons[buttons.length - 1]) { e.preventDefault(); buttons[0].focus() }
     }
   }
-  return <div className="fixed inset-0 z-50 grid place-items-center bg-black/60 p-4">
+  return createPortal(<div className="delete-dialog-backdrop">
     <div ref={dialogRef} role="alertdialog" aria-modal="true" aria-labelledby="delete-title" onKeyDown={onKeyDown}
-      className="card w-full max-w-sm space-y-4 p-5">
+      aria-describedby="delete-description" className="delete-dialog">
       <h2 id="delete-title" className="text-lg font-bold">{title}</h2>
-      <p className="text-mute">This will permanently remove the item and its children.</p>
+      <p id="delete-description" className="text-mute">This will permanently remove the item and its children.</p>
       <div className="flex flex-wrap justify-end gap-2">
         <button ref={cancelRef} className="btn-ghost" onClick={onCancel}>Cancel</button>
         <button className="btn-primary" onClick={onConfirm}>Delete</button>
       </div>
     </div>
-  </div>
+  </div>, document.body)
 }
 
 function PriorityPicker({ value, onChange }) {
