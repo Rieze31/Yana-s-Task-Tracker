@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { today, fmtLong, fmtMonth, fmtShort, shiftDate, weekStart } from './lib'
 import {
   gardenEntries, periodStart, movePeriod, treeModel, TREE_MODELS, cellKey,
-  reconcileGardenPositions, gardenTerrain, moveGardenTree,
+  reconcileGardenPositions, gardenTerrain, moveGardenTree, gardenHash, GLOW_PALETTES, treeGlowPalette,
 } from './gardenUtils'
 
 const POSITION_KEY = 'yana-garden-tree-positions'
 const EXTRA_KEY = 'yana-garden-extra-soil'
+const LIGHT_KEY = 'yana-garden-lighting'
 function readSaved(key, fallback) {
   try { return JSON.parse(localStorage.getItem(key)) ?? fallback } catch { return fallback }
 }
@@ -23,8 +24,31 @@ const DIRECTIONS = {
   ArrowLeft: [-1,0], ArrowRight: [1,0], ArrowUp: [0,-1], ArrowDown: [0,1],
 }
 
-function GardenCanvas({ entries, positions, tiles, arranging, selected, onSelect, onMove }) {
+function TreeLights({ cx, cy, entry, palette, gradientId, intensity }) {
+  const [, highlight] = GLOW_PALETTES[palette]
+  const seed = gardenHash(entry.id)
+  const sparks = [[-32,-30], [30,-40], [-17,-62], [20,-62], [37,-17]]
+  return <g aria-hidden="true" pointerEvents="none" opacity={intensity === 'bright' ? 1 : .55}>
+    <ellipse cx={cx} cy={cy-27} rx="44" ry="43" fill={`url(#${gradientId})`} />
+    <ellipse cx={cx} cy={cy+3} rx="35" ry="15" fill={`url(#${gradientId})`} />
+    <path d={`M${cx-26} ${cy+6} Q${cx} ${cy+17} ${cx+26} ${cy+6}`}
+      fill="none" stroke={highlight} strokeWidth="1.5" strokeLinecap="round" opacity=".7" />
+    {sparks.slice(0, intensity === 'bright' ? 5 : 3).map(([dx,dy], i) => {
+      const x = cx+dx+((seed >>> (i*3))%5)-2, y = cy+dy+((seed >>> (i*4))%5)-2
+      const r = i % 2 ? 2.1 : 3
+      return <g key={i} className="garden-sparkle"
+        style={{ animationDelay: `${-((seed+i*613)%4000)/1000}s` }}>
+        <circle cx={x} cy={y} r={r*2.1} fill={`url(#${gradientId})`} />
+        <path d={`M${x} ${y-r} l${r*.4} ${r*.6} ${r*.6} ${r*.4} -${r*.6} ${r*.4} -${r*.4} ${r*.6} -${r*.4} -${r*.6} -${r*.6} -${r*.4} ${r*.6} -${r*.4} Z`}
+          fill={highlight} />
+      </g>
+    })}
+  </g>
+}
+
+function GardenCanvas({ entries, positions, tiles, arranging, selected, onSelect, onMove, lighting }) {
   const svgRef = useRef(null)
+  const gradientPrefix = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const drag = useRef(null)
   const [preview, setPreview] = useState(null)
   const tileSet = useMemo(() => new Set(tiles.map(cellKey)), [tiles])
@@ -73,6 +97,15 @@ function GardenCanvas({ entries, positions, tiles, arranging, selected, onSelect
       role="group" aria-label={`Garden, ${entries.length} trees in this period`}
       style={{ width: `max(100%, ${width}px)`, height: `max(100%, ${height}px)`, touchAction: arranging ? 'none' : 'auto' }}
       onPointerMove={handleMove} onPointerUp={finishDrag} onPointerCancel={cancelDrag}>
+      <defs>
+        {Object.entries(GLOW_PALETTES).map(([name, [color, highlight]]) =>
+          <radialGradient key={name} id={`${gradientPrefix}-${name}`}>
+            <stop offset="0%" stopColor={highlight} stopOpacity=".85" />
+            <stop offset="32%" stopColor={color} stopOpacity=".65" />
+            <stop offset="70%" stopColor={color} stopOpacity=".24" />
+            <stop offset="100%" stopColor={color} stopOpacity="0" />
+          </radialGradient>)}
+      </defs>
       {tiles.map(({x,y}) => {
         const [cx,cy] = point(x,y)
         const [back,right,front,left] = [corner(x,y),corner(x+1,y),corner(x+1,y+1),corner(x,y+1)]
@@ -103,9 +136,14 @@ function GardenCanvas({ entries, positions, tiles, arranging, selected, onSelect
             }}
             style={{ cursor: arranging ? 'grab' : 'default' }}>
             <title>{TREE_MODELS[treeModel(entry)]} for {entry.title}</title>
+            {lighting.intensity !== 'off' && <TreeLights cx={cx} cy={cy} entry={entry}
+              palette={treeGlowPalette(treeModel(entry), lighting.color)}
+              gradientId={`${gradientPrefix}-${treeGlowPalette(treeModel(entry), lighting.color)}`}
+              intensity={lighting.intensity} />}
             <ellipse cx={cx} cy={cy+4} rx="13" ry="5" fill="#426d38" opacity=".3" />
             <image href={`/garden-trees/tree-${treeModel(entry)}.webp`} x={cx-25} y={cy-51}
-              width="50" height="55" preserveAspectRatio="xMidYMax meet" />
+              width="50" height="55" preserveAspectRatio="xMidYMax meet"
+              className={lighting.intensity === 'off' ? undefined : 'garden-tree-art'} />
             {arranging && <rect x={cx-27} y={cy-53} width="54" height="60" fill="transparent" />}
           </g>}
         </g>
@@ -119,6 +157,13 @@ export default function Garden({ tasks }) {
   const [anchor, setAnchor] = useState(today)
   const [extra, setExtra] = useState(() => Math.max(0, Math.min(100, Math.floor(Number(readSaved(EXTRA_KEY, 0)) || 0))))
   const [saved, setSaved] = useState(() => readSaved(POSITION_KEY, {}))
+  const [lighting, setLighting] = useState(() => {
+    const value = readSaved(LIGHT_KEY, {})
+    return {
+      intensity: ['off','soft','bright'].includes(value.intensity) ? value.intensity : 'bright',
+      color: ['mixed','gold','moonlight'].includes(value.color) ? value.color : 'mixed',
+    }
+  })
   const [arranging, setArranging] = useState(false)
   const [selectedId, setSelectedId] = useState(null)
   const [notice, setNotice] = useState('')
@@ -133,6 +178,7 @@ export default function Garden({ tasks }) {
   }, [positions])
   useEffect(() => { save(POSITION_KEY, saved) }, [saved])
   useEffect(() => { save(EXTRA_KEY, extra) }, [extra])
+  useEffect(() => { save(LIGHT_KEY, lighting) }, [lighting])
   const start = periodStart(anchor, period), end = movePeriod(start, period, 1)
   const entries = dated.filter(t => t.localDate >= start && t.localDate < end)
   const selected = entries.some(t => t.id === selectedId) ? selectedId : entries[0]?.id
@@ -180,6 +226,20 @@ export default function Garden({ tasks }) {
         <button className="btn-secondary" aria-pressed={arranging}
           onClick={() => { setArranging(!arranging); setNotice('') }}>{arranging ? 'Done arranging' : 'Arrange trees'}</button>
       </div>
+      <div className="flex flex-wrap items-center gap-3">
+        <label className="flex items-center gap-2 text-sm text-mute">Glow
+          <select className="field w-auto" value={lighting.intensity}
+            onChange={e => setLighting({ ...lighting, intensity: e.target.value })}>
+            <option value="off">Off</option><option value="soft">Soft</option><option value="bright">Bright</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-sm text-mute">Light color
+          <select className="field w-auto" value={lighting.color}
+            onChange={e => setLighting({ ...lighting, color: e.target.value })}>
+            <option value="mixed">Tree colors</option><option value="gold">Gold</option><option value="moonlight">Moonlight</option>
+          </select>
+        </label>
+      </div>
       {arranging && <div className="space-y-2">
         <p className="text-sm text-mute">Drag a tree to an empty grass tile, or select it and use the grid controls. Positions are saved on this device.</p>
         {entries.length > 0 && <>
@@ -200,7 +260,7 @@ export default function Garden({ tasks }) {
     </div>
     <div className="card space-y-3 p-4 sm:p-5">
       <GardenCanvas entries={entries} positions={positions} tiles={tiles} arranging={arranging}
-        selected={selected} onSelect={setSelectedId} onMove={move} />
+        selected={selected} onSelect={setSelectedId} onMove={move} lighting={lighting} />
       {!entries.length && <p className="text-mute">No trees in this period yet.</p>}
       {weeks.length > 0 && <ul className="flex flex-wrap gap-3 text-sm text-mute" aria-label="Trees by week">
         {weeks.map(w => <li key={w}>Week of {fmtShort(w)} · {entries.filter(t => weekStart(t.localDate) === w).length} trees</li>)}

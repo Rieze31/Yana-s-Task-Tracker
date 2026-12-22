@@ -1,6 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { gardenEntries, movePeriod, periodStart, treeModel, TREE_MODELS, shuffledSlots, cellKey, reconcileGardenPositions, gardenTerrain, moveGardenTree } from '../src/gardenUtils.js'
+import { gardenEntries, movePeriod, periodStart, treeModel, TREE_MODELS, shuffledSlots, cellKey, reconcileGardenPositions, gardenTerrain, moveGardenTree, GLOW_PALETTES, treeGlowPalette } from '../src/gardenUtils.js'
+
+test('tree lighting is stable and supports fixed colors', () => {
+  for (const model of Object.keys(TREE_MODELS)) {
+    const palette = treeGlowPalette(model)
+    assert.ok(palette in GLOW_PALETTES)
+    assert.equal(treeGlowPalette(model), palette)
+    assert.equal(treeGlowPalette(model, 'gold'), 'honey')
+    assert.equal(treeGlowPalette(model, 'moonlight'), 'sky')
+  }
+})
 
 test('period navigation crosses year and week boundaries', () => {
   assert.equal(periodStart('2027-01-03','weekly'),'2026-12-28')

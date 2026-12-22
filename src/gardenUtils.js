@@ -20,6 +20,19 @@ export function treeModel(task) {
   const models = Object.keys(TREE_MODELS).map(Number)
   return models[gardenHash(task.id + ':' + (task.completed_at || '')) % models.length]
 }
+export const GLOW_PALETTES = {
+  honey: ['#ffdc78', '#fff2b2'],
+  mint: ['#79f6c0', '#c7ffe5'],
+  sky: ['#79dfff', '#d3f8ff'],
+  lilac: ['#c6a1ff', '#f1ddff'],
+  rose: ['#ff9fce', '#ffe0ed'],
+}
+export function treeGlowPalette(model, mode = 'mixed') {
+  if (mode === 'gold') return 'honey'
+  if (mode === 'moonlight') return 'sky'
+  const keys = Object.keys(GLOW_PALETTES)
+  return keys[gardenHash(model) % keys.length]
+}
 export function shuffledSlots(count, seed) {
   const slots = Array.from({ length: count }, (_, i) => i)
   let state = gardenHash(seed)

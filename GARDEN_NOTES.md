@@ -31,6 +31,11 @@ Users can drag trees or use the grid controls in Arrange trees mode. Positions
 and extra grass are saved in device local storage. They are not shared through
 Supabase. Reset positions restores the automatic arrangement.
 
+Tree lighting uses a soft halo, ground light and small sparkles. Tree colors
+are assigned consistently by model. Users can choose bright, soft or off and
+tree colors, gold or moonlight. Lighting preferences are saved on the device.
+Sparkles remain static when reduced motion is enabled or requested by the device.
+
 ## Synchronization
 
 Persist completion changes with status, queue offline writes in order and
