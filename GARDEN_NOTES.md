@@ -32,9 +32,10 @@ and extra grass are saved in device local storage. They are not shared through
 Supabase. Reset positions restores the automatic arrangement.
 
 Tree lighting follows the transparent outline of each tree with a narrow,
-static glow. Tree colors are assigned consistently by model. Users can choose
-bright, soft or off and tree colors, gold or moonlight. Lighting preferences
-are saved on the device.
+static glow. The canopy has warm, localized highlights that follow the
+brightness of the original artwork. Mixed lighting blends the model's color
+with warm gold. Users can choose bright, soft or off and tree colors, gold or
+moonlight. Lighting preferences are saved on the device.
 
 ## Synchronization
 

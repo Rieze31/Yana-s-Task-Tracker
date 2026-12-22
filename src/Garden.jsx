@@ -20,6 +20,13 @@ const point = (x, y) => [(x-y)*HALF_X, (x+y)*HALF_Y]
 const corner = (x, y) => point(x-.5, y-.5)
 const polygon = points => points.map(p => p.join(',')).join(' ')
 const down = ([x,y]) => [x,y+12]
+function warmColor(color, warm) {
+  const channels = [1, 3, 5].map(i => {
+    const a = parseInt(color.slice(i, i+2), 16), b = parseInt(warm.slice(i, i+2), 16)
+    return Math.round(a * .3 + b * .7).toString(16).padStart(2, '0')
+  })
+  return '#' + channels.join('')
+}
 const DIRECTIONS = {
   ArrowLeft: [-1,0], ArrowRight: [1,0], ArrowUp: [0,-1], ArrowDown: [0,1],
 }
@@ -76,6 +83,22 @@ function GardenCanvas({ entries, positions, tiles, arranging, selected, onSelect
       style={{ width: `max(100%, ${width}px)`, height: `max(100%, ${height}px)`, touchAction: arranging ? 'none' : 'auto' }}
       onPointerMove={handleMove} onPointerUp={finishDrag} onPointerCancel={cancelDrag}>
       <defs>
+        <radialGradient id={`${gradientPrefix}-sunlight`} cx="36%" cy="28%" r="58%">
+          <stop offset="0%" stopColor={lighting.color === 'moonlight' ? '#e9fcff' : '#fffde1'} stopOpacity="1" />
+          <stop offset="12%" stopColor={lighting.color === 'moonlight' ? '#bdefff' : '#fff3a3'} stopOpacity=".85" />
+          <stop offset="48%" stopColor={lighting.color === 'moonlight' ? '#60cfff' : '#ffca46'} stopOpacity=".45" />
+          <stop offset="100%" stopColor={lighting.color === 'moonlight' ? '#60cfff' : '#ffb92e'} stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={`${gradientPrefix}-sunlight-secondary`} cx="72%" cy="43%" r="37%">
+          <stop offset="0%" stopColor={lighting.color === 'moonlight' ? '#edfcff' : '#fff8c4'} stopOpacity=".9" />
+          <stop offset="35%" stopColor={lighting.color === 'moonlight' ? '#a4eaff' : '#ffdc66'} stopOpacity=".6" />
+          <stop offset="100%" stopColor={lighting.color === 'moonlight' ? '#60cfff' : '#ffb92e'} stopOpacity="0" />
+        </radialGradient>
+        <radialGradient id={`${gradientPrefix}-canopy-tint`} cx="48%" cy="32%" r="52%">
+          <stop offset="0%" stopColor={lighting.color === 'moonlight' ? '#70d8ff' : '#ffcf42'} />
+          <stop offset="65%" stopColor={lighting.color === 'moonlight' ? '#70d8ff' : '#ffcf42'} stopOpacity=".85" />
+          <stop offset="100%" stopColor={lighting.color === 'moonlight' ? '#70d8ff' : '#ffcf42'} stopOpacity="0" />
+        </radialGradient>
         {Object.entries(GLOW_PALETTES).map(([name, [color, highlight]]) =>
           ['soft', 'bright'].map(intensity =>
             <filter key={`${name}-${intensity}`} id={`${gradientPrefix}-${name}-${intensity}`}
@@ -84,20 +107,27 @@ function GardenCanvas({ entries, positions, tiles, arranging, selected, onSelect
               <feComponentTransfer in="blur" result="strongBlur">
                 <feFuncA type="linear" slope={intensity === 'bright' ? 3.5 : 1.8} />
               </feComponentTransfer>
-              <feFlood floodColor={color} floodOpacity={intensity === 'bright' ? 1 : .65} />
+              <feFlood floodColor={lighting.color === 'mixed' ? warmColor(color, '#ffd36a') : color} floodOpacity={intensity === 'bright' ? .45 : .25} />
               <feComposite in2="strongBlur" operator="in" result="glow" />
               <feGaussianBlur in="SourceAlpha" stdDeviation=".9" result="edge" />
               <feComponentTransfer in="edge" result="strongEdge">
                 <feFuncA type="linear" slope={intensity === 'bright' ? 3 : 1.5} />
               </feComponentTransfer>
-              <feFlood floodColor={highlight} floodOpacity={intensity === 'bright' ? .9 : .4} />
+              <feFlood floodColor={lighting.color === 'mixed' ? warmColor(highlight, '#fff1aa') : highlight} floodOpacity={intensity === 'bright' ? .6 : .3} />
               <feComposite in2="strongEdge" operator="in" result="rim" />
               <feComponentTransfer in="SourceGraphic" result="litTree">
                 <feFuncR type="linear" slope={intensity === 'bright' ? 1.15 : 1.05} />
                 <feFuncG type="linear" slope={intensity === 'bright' ? 1.15 : 1.05} />
                 <feFuncB type="linear" slope={intensity === 'bright' ? 1.15 : 1.05} />
               </feComponentTransfer>
-              <feMerge><feMergeNode in="glow" /><feMergeNode in="rim" /><feMergeNode in="litTree" /></feMerge>
+              <feColorMatrix in="SourceGraphic" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  .2126 .7152 .0722 0 0" result="luminance" />
+              <feComponentTransfer in="luminance" result="highlights">
+                <feFuncA type="linear" slope="3" intercept="-1.8" />
+              </feComponentTransfer>
+              <feFlood floodColor={lighting.color === 'moonlight' ? '#e1f9ff' : '#fff1aa'}
+                floodOpacity={intensity === 'bright' ? .65 : .2} />
+              <feComposite in2="highlights" operator="in" result="leafLight" />
+              <feMerge><feMergeNode in="glow" /><feMergeNode in="rim" /><feMergeNode in="litTree" /><feMergeNode in="leafLight" /></feMerge>
             </filter>))}
       </defs>
       {tiles.map(({x,y}) => {
@@ -131,10 +161,28 @@ function GardenCanvas({ entries, positions, tiles, arranging, selected, onSelect
             style={{ cursor: arranging ? 'grab' : 'default' }}>
             <title>{TREE_MODELS[treeModel(entry)]} for {entry.title}</title>
             <ellipse cx={cx} cy={cy+4} rx="13" ry="5" fill="#426d38" opacity=".3" />
-            <image href={`/garden-trees/tree-${treeModel(entry)}.webp`} x={cx-25} y={cy-51}
-              width="50" height="55" preserveAspectRatio="xMidYMax meet"
-              filter={lighting.intensity === 'off' ? undefined :
-                `url(#${gradientPrefix}-${treeGlowPalette(treeModel(entry), lighting.color)}-${lighting.intensity})`} />
+            <svg x={cx-25} y={cy-51} width="50" height="55" viewBox="0 0 50 55" overflow="visible">
+              <defs>
+                <mask id={`${gradientPrefix}-tree-mask-${x}-${y}`} maskUnits="userSpaceOnUse" style={{ maskType: 'alpha' }}
+                  x="0" y="0" width="50" height="55">
+                  <image href={`/garden-trees/tree-${treeModel(entry)}.webp`} width="50" height="55"
+                    preserveAspectRatio="xMidYMax meet" />
+                </mask>
+              </defs>
+              <image href={`/garden-trees/tree-${treeModel(entry)}.webp`} width="50" height="55"
+                preserveAspectRatio="xMidYMax meet"
+                filter={lighting.intensity === 'off' ? undefined :
+                  `url(#${gradientPrefix}-${treeGlowPalette(treeModel(entry), lighting.color)}-${lighting.intensity})`} />
+              {lighting.intensity !== 'off' && <g mask={`url(#${gradientPrefix}-tree-mask-${x}-${y})`}
+                opacity={lighting.intensity === 'bright' ? .55 : .25} pointerEvents="none" style={{ mixBlendMode: 'color' }}>
+                <rect width="50" height="55" fill={`url(#${gradientPrefix}-canopy-tint)`} />
+              </g>}
+              {lighting.intensity !== 'off' && <g mask={`url(#${gradientPrefix}-tree-mask-${x}-${y})`}
+                opacity={lighting.intensity === 'bright' ? .25 : .12} pointerEvents="none" style={{ mixBlendMode: 'screen' }}>
+                <rect width="50" height="55" fill={`url(#${gradientPrefix}-sunlight)`} />
+                <rect width="50" height="55" fill={`url(#${gradientPrefix}-sunlight-secondary)`} />
+              </g>}
+            </svg>
             {arranging && <rect x={cx-27} y={cy-53} width="54" height="60" fill="transparent" />}
           </g>}
         </g>
