@@ -110,6 +110,12 @@ export function gardenTerrain(positions, extra = 0) {
   return Array.from({ length: count }, (_, i) => ({ x: i % side, y: Math.floor(i / side) }))
     .sort((a, b) => a.x + a.y - b.x - b.y || a.y - b.y)
 }
+// Each period has one compact, connected plot. Saved positions keep trees
+// stable when returning to that period or when new completions arrive.
+export function gardenPeriodLayout(entries, saved = {}, extra = 0) {
+  const positions = reconcileGardenPositions(entries, saved)
+  return { positions, tiles: gardenTerrain(positions, extra) }
+}
 export function moveGardenTree(positions, id, target, tiles) {
   if (!positions[id] || !validCell(target)) return null
   const key = cellKey(target)

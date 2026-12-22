@@ -2,10 +2,11 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { today, fmtLong, fmtMonth, fmtShort, shiftDate, weekStart } from './lib'
 import {
   gardenEntries, periodStart, movePeriod, treeModel, TREE_MODELS, cellKey,
-  reconcileGardenPositions, gardenTerrain, moveGardenTree, treeGlowColors,
+  reconcileGardenPositions, gardenTerrain, gardenPeriodLayout, moveGardenTree, treeGlowColors,
 } from './gardenUtils'
 
 const POSITION_KEY = 'yana-garden-tree-positions'
+const PERIOD_POSITION_KEY = 'yana-garden-period-positions'
 const EXTRA_KEY = 'yana-garden-extra-soil'
 const LIGHT_KEY = 'yana-garden-lighting'
 function readSaved(key, fallback) {
@@ -75,11 +76,12 @@ function TreeLightDefinitions({ prefix, model }) {
   </g>
 }
 
-function GardenCanvas({ entries, positions, tiles, arranging, selected, onSelect, onMove, lighting }) {
+function GardenCanvas({ entries, positions, tiles, arranging, selected, onSelect, onMove, lighting, fit }) {
   const svgRef = useRef(null)
   const gradientPrefix = useId().replace(/[^a-zA-Z0-9_-]/g, '')
   const drag = useRef(null)
   const [preview, setPreview] = useState(null)
+  const [zoom, setZoom] = useState(1)
   const tileSet = useMemo(() => new Set(tiles.map(cellKey)), [tiles])
   const trees = new Map(entries.filter(t => positions[t.id]).map(t => [cellKey(positions[t.id]), t]))
   const models = [...new Set(entries.map(treeModel))]
@@ -121,11 +123,18 @@ function GardenCanvas({ entries, positions, tiles, arranging, selected, onSelect
     if (target) onMove(id, target)
   }
   const cancelDrag = () => { drag.current = null; setPreview(null) }
-  return <div className="overflow-auto rounded-xl border border-line bg-surface"
+  return <div className="space-y-2">
+    {fit && <div className="flex flex-wrap items-center gap-2" aria-label="Plot zoom">
+      <button className="btn-ghost" disabled={zoom <= 1} onClick={() => setZoom(z => Math.max(1, z - .5))}>Zoom out</button>
+      <button className="btn-ghost" disabled={zoom >= 4} onClick={() => setZoom(z => Math.min(4, z + .5))}>Zoom in</button>
+      <button className="btn-ghost" onClick={() => setZoom(1)}>Fit plot</button>
+    </div>}
+    <div className="overflow-auto rounded-xl border border-line bg-surface"
     style={{ height: 'clamp(340px, 55vh, 620px)' }} aria-label="Garden workspace">
     <svg ref={svgRef} viewBox={`${minX} ${minY} ${width} ${height}`}
       role="group" aria-label={`Garden, ${entries.length} trees in this period`}
-      style={{ width: `max(100%, ${width}px)`, height: `max(100%, ${height}px)`, touchAction: arranging ? 'none' : 'auto' }}
+      style={{ width: fit ? `${zoom * 100}%` : `max(100%, ${width}px)`,
+        height: fit ? `${zoom * 100}%` : `max(100%, ${height}px)`, touchAction: arranging ? 'none' : 'auto' }}
       onPointerMove={handleMove} onPointerUp={finishDrag} onPointerCancel={cancelDrag}>
       <defs>
         {models.map(model => <TreeLightDefinitions key={model} prefix={gradientPrefix} model={model} />)}
@@ -190,6 +199,7 @@ function GardenCanvas({ entries, positions, tiles, arranging, selected, onSelect
         </g>
       })}
     </svg>
+    </div>
   </div>
 }
 
@@ -198,6 +208,7 @@ export default function Garden({ tasks }) {
   const [anchor, setAnchor] = useState(today)
   const [extra, setExtra] = useState(() => Math.max(0, Math.min(100, Math.floor(Number(readSaved(EXTRA_KEY, 0)) || 0))))
   const [saved, setSaved] = useState(() => readSaved(POSITION_KEY, {}))
+  const [periodSaved, setPeriodSaved] = useState(() => readSaved(PERIOD_POSITION_KEY, {}))
   const [lighting, setLighting] = useState(() => {
     const value = readSaved(LIGHT_KEY, {})
     return {
@@ -208,19 +219,33 @@ export default function Garden({ tasks }) {
   const [selectedId, setSelectedId] = useState(null)
   const [notice, setNotice] = useState('')
   const { dated, undated } = useMemo(() => gardenEntries(tasks), [tasks])
-  const positions = useMemo(() => reconcileGardenPositions(dated, saved), [dated, saved])
-  const tiles = useMemo(() => gardenTerrain(positions, extra), [positions, extra])
+  const dailyPositions = useMemo(() => reconcileGardenPositions(dated, saved), [dated, saved])
+  const start = periodStart(anchor, period), end = movePeriod(start, period, 1)
+  const periodKey = period + ':' + start
+  const entries = useMemo(() => dated.filter(t => t.localDate >= start && t.localDate < end), [dated, start, end])
+  const layout = useMemo(() => period === 'daily'
+    ? { positions: dailyPositions, tiles: gardenTerrain(dailyPositions, extra) }
+    : gardenPeriodLayout(entries, periodSaved[periodKey] || {}, extra),
+  [period, dailyPositions, extra, entries, periodSaved, periodKey])
+  const { positions, tiles } = layout
   useEffect(() => {
     setSaved(current => {
-      const next = { ...current, ...positions }
+      const next = { ...current, ...dailyPositions }
       return JSON.stringify(current) === JSON.stringify(next) ? current : next
     })
-  }, [positions])
+  }, [dailyPositions])
+  useEffect(() => {
+    if (period === 'daily') return
+    setPeriodSaved(current => {
+      const next = { ...current[periodKey], ...positions }
+      return JSON.stringify(current[periodKey] || {}) === JSON.stringify(next)
+        ? current : { ...current, [periodKey]: next }
+    })
+  }, [period, periodKey, positions])
   useEffect(() => { save(POSITION_KEY, saved) }, [saved])
+  useEffect(() => { save(PERIOD_POSITION_KEY, periodSaved) }, [periodSaved])
   useEffect(() => { save(EXTRA_KEY, extra) }, [extra])
   useEffect(() => { save(LIGHT_KEY, lighting) }, [lighting])
-  const start = periodStart(anchor, period), end = movePeriod(start, period, 1)
-  const entries = dated.filter(t => t.localDate >= start && t.localDate < end)
   const selected = entries.some(t => t.id === selectedId) ? selectedId : entries[0]?.id
   const label = period === 'daily' ? fmtLong(start) : period === 'weekly'
     ? `${fmtShort(start)} – ${fmtShort(shiftDate(end,-1))}`
@@ -229,7 +254,8 @@ export default function Garden({ tasks }) {
   const move = (id, target) => {
     const next = moveGardenTree(positions, id, target, tiles)
     if (!next) { setNotice('Choose an empty grass tile inside the garden.'); return }
-    setSaved(next)
+    if (period === 'daily') setSaved(next)
+    else setPeriodSaved(current => ({ ...current, [periodKey]: { ...current[periodKey], ...next } }))
     setNotice('Tree position saved on this device.')
   }
   const moveSelected = ([dx,dy]) => {
@@ -276,7 +302,7 @@ export default function Garden({ tasks }) {
         <span className="text-sm text-mute">Colors match each tree</span>
       </div>
       {arranging && <div className="space-y-2">
-        <p className="text-sm text-mute">Drag a tree to an empty grass tile, or select it and use the grid controls. Positions are saved on this device.</p>
+        <p className="text-sm text-mute">Drag a tree to an empty grass tile, or select it and use the grid controls. Each weekly, monthly and yearly plot has its own saved arrangement on this device.</p>
         {entries.length > 0 && <>
           <label className="flex flex-wrap items-center gap-2 text-sm">Tree
             <select className="field w-auto max-w-full" value={selected || ''} onChange={e => setSelectedId(e.target.value)}>
@@ -289,12 +315,16 @@ export default function Garden({ tasks }) {
               onClick={() => moveSelected(direction)}>{key.replace('Arrow','')}</button>)}
           </div>
         </>}
-        <button className="btn-ghost" onClick={() => { setSaved({}); setNotice('Automatic positions restored.') }}>Reset positions</button>
+        <button className="btn-ghost" onClick={() => {
+          if (period === 'daily') setSaved({})
+          else setPeriodSaved(current => ({ ...current, [periodKey]: {} }))
+          setNotice('Automatic positions restored.')
+        }}>Reset positions</button>
         <p role="status" className="text-sm text-mute">{notice}</p>
       </div>}
     </div>
     <div className="card space-y-3 p-4 sm:p-5">
-      <GardenCanvas entries={entries} positions={positions} tiles={tiles} arranging={arranging}
+      <GardenCanvas key={periodKey} entries={entries} positions={positions} tiles={tiles} arranging={arranging} fit={period !== 'daily'}
         selected={selected} onSelect={setSelectedId} onMove={move} lighting={lighting} />
       {!entries.length && <p className="text-mute">No trees in this period yet.</p>}
       {weeks.length > 0 && <ul className="flex flex-wrap gap-3 text-sm text-mute" aria-label="Trees by week">

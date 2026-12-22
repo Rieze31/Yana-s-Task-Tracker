@@ -19,9 +19,11 @@ rows separately and exclude them from period views.
 ## Garden workspace
 
 Convert instants to the device's local calendar date. Weeks start Monday and
-end Sunday. Daily, weekly, monthly and yearly views filter the same garden.
-The year view includes month navigation. Each tree retains its grid position
-when switching periods. Week totals appear in the monthly view.
+end Sunday. Daily, weekly, monthly and yearly views use the same completed
+tasks. Weekly, monthly and yearly each show one compact, connected plot for
+the selected period. Each period has its own saved arrangement, so returning
+to it preserves tree positions. Daily positions remain unchanged. The year
+view includes month navigation. Week totals appear in the monthly view.
 
 Choose a model from the ordered `TREE_MODELS` list in `src/gardenUtils.js`
 using `gardenHash(id + ":" + completed_at)` modulo model count. Models 88–91

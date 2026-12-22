@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { gardenEntries, movePeriod, periodStart, treeModel, TREE_MODELS, shuffledSlots, cellKey, reconcileGardenPositions, gardenTerrain, moveGardenTree, TREE_LIGHT_HUES, treeGlowColors } from '../src/gardenUtils.js'
+import { gardenEntries, movePeriod, periodStart, treeModel, TREE_MODELS, shuffledSlots, cellKey, reconcileGardenPositions, gardenTerrain, gardenPeriodLayout, moveGardenTree, TREE_LIGHT_HUES, treeGlowColors } from '../src/gardenUtils.js'
 
 test('tree lighting uses stable, bright colors for every model', () => {
   const colors = new Set()
@@ -41,6 +41,23 @@ test('positions survive period filtering and new completions', () => {
   const daily = entries.slice(0, 3).map(t => initial[t.id])
   const yearly = entries.map(t => initial[t.id])
   assert.deepEqual(daily, yearly.slice(0, 3))
+})
+
+test('period plots contain every tree in one connected area and retain their arrangement', () => {
+  const entries = Array.from({length: 70}, (_, i) => ({id: String(i)}))
+  const { positions, tiles } = gardenPeriodLayout(entries)
+  assert.equal(Object.keys(positions).length, 70)
+  const cells = new Set(tiles.map(cellKey))
+  assert.ok(Object.values(positions).every(p => cells.has(cellKey(p))))
+  const side = Math.max(...tiles.map(p => Math.max(p.x, p.y))) + 1
+  assert.equal(tiles.length, side * side)
+  const expanded = gardenPeriodLayout([...entries, {id:'new'}], positions)
+  for (const entry of entries) assert.deepEqual(expanded.positions[entry.id], positions[entry.id])
+  const free = tiles.find(p => !Object.values(positions).some(q => cellKey(p) === cellKey(q)))
+  assert.ok(free)
+  const moved = moveGardenTree(positions, entries[0].id, free, tiles)
+  assert.ok(moved)
+  assert.deepEqual(gardenPeriodLayout(entries, moved).positions, moved)
 })
 
 test('custom positions persist and occupied or invalid moves are rejected', () => {
