@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { today, fmtLong, fmtMonth, fmtShort, shiftDate, weekStart } from './lib'
 import {
   gardenEntries, periodStart, movePeriod, treeModel, TREE_MODELS, cellKey,
-  reconcileGardenPositions, gardenTerrain, moveGardenTree, gardenHash, GLOW_PALETTES, treeGlowPalette,
+  reconcileGardenPositions, gardenTerrain, moveGardenTree, GLOW_PALETTES, treeGlowPalette,
 } from './gardenUtils'
 
 const POSITION_KEY = 'yana-garden-tree-positions'
@@ -22,28 +22,6 @@ const polygon = points => points.map(p => p.join(',')).join(' ')
 const down = ([x,y]) => [x,y+12]
 const DIRECTIONS = {
   ArrowLeft: [-1,0], ArrowRight: [1,0], ArrowUp: [0,-1], ArrowDown: [0,1],
-}
-
-function TreeLights({ cx, cy, entry, palette, gradientId, intensity }) {
-  const [, highlight] = GLOW_PALETTES[palette]
-  const seed = gardenHash(entry.id)
-  const sparks = [[-32,-30], [30,-40], [-17,-62], [20,-62], [37,-17]]
-  return <g aria-hidden="true" pointerEvents="none" opacity={intensity === 'bright' ? 1 : .55}>
-    <ellipse cx={cx} cy={cy-27} rx="44" ry="43" fill={`url(#${gradientId})`} />
-    <ellipse cx={cx} cy={cy+3} rx="35" ry="15" fill={`url(#${gradientId})`} />
-    <path d={`M${cx-26} ${cy+6} Q${cx} ${cy+17} ${cx+26} ${cy+6}`}
-      fill="none" stroke={highlight} strokeWidth="1.5" strokeLinecap="round" opacity=".7" />
-    {sparks.slice(0, intensity === 'bright' ? 5 : 3).map(([dx,dy], i) => {
-      const x = cx+dx+((seed >>> (i*3))%5)-2, y = cy+dy+((seed >>> (i*4))%5)-2
-      const r = i % 2 ? 2.1 : 3
-      return <g key={i} className="garden-sparkle"
-        style={{ animationDelay: `${-((seed+i*613)%4000)/1000}s` }}>
-        <circle cx={x} cy={y} r={r*2.1} fill={`url(#${gradientId})`} />
-        <path d={`M${x} ${y-r} l${r*.4} ${r*.6} ${r*.6} ${r*.4} -${r*.6} ${r*.4} -${r*.4} ${r*.6} -${r*.4} -${r*.6} -${r*.6} -${r*.4} ${r*.6} -${r*.4} Z`}
-          fill={highlight} />
-      </g>
-    })}
-  </g>
 }
 
 function GardenCanvas({ entries, positions, tiles, arranging, selected, onSelect, onMove, lighting }) {
@@ -98,13 +76,15 @@ function GardenCanvas({ entries, positions, tiles, arranging, selected, onSelect
       style={{ width: `max(100%, ${width}px)`, height: `max(100%, ${height}px)`, touchAction: arranging ? 'none' : 'auto' }}
       onPointerMove={handleMove} onPointerUp={finishDrag} onPointerCancel={cancelDrag}>
       <defs>
-        {Object.entries(GLOW_PALETTES).map(([name, [color, highlight]]) =>
-          <radialGradient key={name} id={`${gradientPrefix}-${name}`}>
-            <stop offset="0%" stopColor={highlight} stopOpacity=".85" />
-            <stop offset="32%" stopColor={color} stopOpacity=".65" />
-            <stop offset="70%" stopColor={color} stopOpacity=".24" />
-            <stop offset="100%" stopColor={color} stopOpacity="0" />
-          </radialGradient>)}
+        {Object.entries(GLOW_PALETTES).map(([name, [color]]) =>
+          ['soft', 'bright'].map(intensity =>
+            <filter key={`${name}-${intensity}`} id={`${gradientPrefix}-${name}-${intensity}`}
+              x="-25%" y="-25%" width="150%" height="150%" colorInterpolationFilters="sRGB">
+              <feGaussianBlur in="SourceAlpha" stdDeviation={intensity === 'bright' ? 2 : 1.2} result="blur" />
+              <feFlood floodColor={color} floodOpacity={intensity === 'bright' ? .85 : .5} />
+              <feComposite in2="blur" operator="in" result="glow" />
+              <feMerge><feMergeNode in="glow" /><feMergeNode in="SourceGraphic" /></feMerge>
+            </filter>))}
       </defs>
       {tiles.map(({x,y}) => {
         const [cx,cy] = point(x,y)
@@ -136,14 +116,11 @@ function GardenCanvas({ entries, positions, tiles, arranging, selected, onSelect
             }}
             style={{ cursor: arranging ? 'grab' : 'default' }}>
             <title>{TREE_MODELS[treeModel(entry)]} for {entry.title}</title>
-            {lighting.intensity !== 'off' && <TreeLights cx={cx} cy={cy} entry={entry}
-              palette={treeGlowPalette(treeModel(entry), lighting.color)}
-              gradientId={`${gradientPrefix}-${treeGlowPalette(treeModel(entry), lighting.color)}`}
-              intensity={lighting.intensity} />}
             <ellipse cx={cx} cy={cy+4} rx="13" ry="5" fill="#426d38" opacity=".3" />
             <image href={`/garden-trees/tree-${treeModel(entry)}.webp`} x={cx-25} y={cy-51}
               width="50" height="55" preserveAspectRatio="xMidYMax meet"
-              className={lighting.intensity === 'off' ? undefined : 'garden-tree-art'} />
+              filter={lighting.intensity === 'off' ? undefined :
+                `url(#${gradientPrefix}-${treeGlowPalette(treeModel(entry), lighting.color)}-${lighting.intensity})`} />
             {arranging && <rect x={cx-27} y={cy-53} width="54" height="60" fill="transparent" />}
           </g>}
         </g>

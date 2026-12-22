@@ -202,15 +202,6 @@
   .workspace-grid.has-detail-panel { grid-template-columns: minmax(0,1fr) minmax(340px,.68fr); gap: 24px; }
 }
 .workspace-primary { container-type: inline-size; }
-.garden-tree-art { filter: brightness(1.14) saturate(1.12); }
-.garden-sparkle { opacity: .9; }
-@keyframes garden-twinkle {
-  0%, 100% { opacity: .65; }
-  50% { opacity: 1; }
-}
-@media (prefers-reduced-motion: no-preference) {
-  :root:not([data-motion="reduced"]) .garden-sparkle { animation: garden-twinkle 4s ease-in-out infinite; }
-}
 .planner-date {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
