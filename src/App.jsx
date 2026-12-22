@@ -3,6 +3,7 @@ import { supabase, configured } from './supabase'
 import { applyOperation, replay, descendants, isPending, CACHE_KEY, QUEUE_KEY } from './sync'
 import { readPreferences } from './preferences'
 import { Icon } from './Icon'
+import Garden from './Garden'
 import { exportExcel } from './exportExcel'
 import { VERSES, QUOTES } from './content'
 import {
@@ -1809,6 +1810,7 @@ export default function App() {
         )}
 
         {view === 'report' && <MonthlyReport tasks={tasks} />}
+        {view === 'garden' && <Garden tasks={tasks} />}
 
         {view === 'more' && (
           <section className="space-y-3">
