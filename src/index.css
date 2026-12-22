@@ -201,10 +201,29 @@
   .app-shell { width: calc(100% - 48px); grid-template-columns: 250px minmax(0,1fr); }
   .workspace-grid.has-detail-panel { grid-template-columns: minmax(0,1fr) minmax(340px,.68fr); gap: 24px; }
 }
-.planner-date { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.planner-date > div:first-child { flex: 1 1 260px; }
-.planner-date > .date-actions { margin-top: 0; }
-.date-actions { display: flex; align-items: center; gap: 6px; }
+.workspace-primary { container-type: inline-size; }
+.planner-date {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+.planner-date-title {
+  min-width: 0;
+  text-align: center;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.date-controls { display: flex; align-items: center; gap: 6px; }
+.date-controls-end { justify-content: flex-end; }
+.date-controls .btn-ghost, .date-picker summary { height: 44px; }
+.date-picker summary { width: 44px; padding: 0; }
+@container (max-width: 540px) {
+  .planner-date { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .planner-date-title { grid-column: 1 / -1; grid-row: 1; }
+  .date-controls { grid-row: 2; }
+}
 .date-picker { position: relative; }
 .date-picker summary, .planner-options summary {
   display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px;

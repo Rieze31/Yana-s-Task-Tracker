@@ -1941,31 +1941,30 @@ export default function App() {
 
         {view === 'daily' && (
           <>
-            <section className="planner-date mb-4 space-y-2">
-              <div className="flex items-center gap-2">
+            <section className="planner-date mb-4" aria-labelledby="planner-date-title">
+              <div className="date-controls date-controls-start">
                 <button className="btn-ghost shrink-0" aria-label="Previous day" onClick={() => setDay(shiftDate(day, -1))}>
                   Prev
                 </button>
-                <h2 className="min-w-0 flex-1 text-center text-base font-bold text-cream sm:text-xl">{fmtLong(day)}</h2>
+                <details className="date-picker">
+                  <summary aria-label="Pick a date"><Icon name="calendar" /></summary>
+                  <input
+                    className="field"
+                    type="date"
+                    value={day}
+                    onChange={(e) => {
+                      if (e.target.value) setDay(e.target.value)
+                      e.target.closest('details').open = false
+                    }}
+                    aria-label="Pick a date"
+                  />
+                </details>
+              </div>
+              <h2 id="planner-date-title" className="planner-date-title">{fmtLong(day)}</h2>
+              <div className="date-controls date-controls-end">
                 <button className="btn-ghost shrink-0" aria-label="Next day" onClick={() => setDay(shiftDate(day, 1))}>
                   Next
                 </button>
-              </div>
-
-              <div className="date-actions">
-                <details className="date-picker">
-                  <summary aria-label="Pick a date"><Icon name="calendar" /></summary>
-                <input
-                  className="field"
-                  type="date"
-                  value={day}
-                  onChange={(e) => {
-                    if (e.target.value) setDay(e.target.value)
-                    e.target.closest('details').open = false
-                  }}
-                  aria-label="Pick a date"
-                />
-                </details>
                 <button className="btn-ghost shrink-0" onClick={() => setDay(today())}>Today</button>
               </div>
             </section>
