@@ -76,14 +76,28 @@ function GardenCanvas({ entries, positions, tiles, arranging, selected, onSelect
       style={{ width: `max(100%, ${width}px)`, height: `max(100%, ${height}px)`, touchAction: arranging ? 'none' : 'auto' }}
       onPointerMove={handleMove} onPointerUp={finishDrag} onPointerCancel={cancelDrag}>
       <defs>
-        {Object.entries(GLOW_PALETTES).map(([name, [color]]) =>
+        {Object.entries(GLOW_PALETTES).map(([name, [color, highlight]]) =>
           ['soft', 'bright'].map(intensity =>
             <filter key={`${name}-${intensity}`} id={`${gradientPrefix}-${name}-${intensity}`}
               x="-25%" y="-25%" width="150%" height="150%" colorInterpolationFilters="sRGB">
-              <feGaussianBlur in="SourceAlpha" stdDeviation={intensity === 'bright' ? 2 : 1.2} result="blur" />
-              <feFlood floodColor={color} floodOpacity={intensity === 'bright' ? .85 : .5} />
-              <feComposite in2="blur" operator="in" result="glow" />
-              <feMerge><feMergeNode in="glow" /><feMergeNode in="SourceGraphic" /></feMerge>
+              <feGaussianBlur in="SourceAlpha" stdDeviation={intensity === 'bright' ? 2.6 : 1.5} result="blur" />
+              <feComponentTransfer in="blur" result="strongBlur">
+                <feFuncA type="linear" slope={intensity === 'bright' ? 3.5 : 1.8} />
+              </feComponentTransfer>
+              <feFlood floodColor={color} floodOpacity={intensity === 'bright' ? 1 : .65} />
+              <feComposite in2="strongBlur" operator="in" result="glow" />
+              <feGaussianBlur in="SourceAlpha" stdDeviation=".9" result="edge" />
+              <feComponentTransfer in="edge" result="strongEdge">
+                <feFuncA type="linear" slope={intensity === 'bright' ? 3 : 1.5} />
+              </feComponentTransfer>
+              <feFlood floodColor={highlight} floodOpacity={intensity === 'bright' ? .9 : .4} />
+              <feComposite in2="strongEdge" operator="in" result="rim" />
+              <feComponentTransfer in="SourceGraphic" result="litTree">
+                <feFuncR type="linear" slope={intensity === 'bright' ? 1.15 : 1.05} />
+                <feFuncG type="linear" slope={intensity === 'bright' ? 1.15 : 1.05} />
+                <feFuncB type="linear" slope={intensity === 'bright' ? 1.15 : 1.05} />
+              </feComponentTransfer>
+              <feMerge><feMergeNode in="glow" /><feMergeNode in="rim" /><feMergeNode in="litTree" /></feMerge>
             </filter>))}
       </defs>
       {tiles.map(({x,y}) => {
