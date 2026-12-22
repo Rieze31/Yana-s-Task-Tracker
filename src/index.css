@@ -3,69 +3,75 @@
 @tailwind utilities;
 
 @layer base {
-  body {
-    @apply bg-bg text-cream font-sans antialiased;
+  :root {
+    color-scheme: light;
+    --color-bg: 245 247 244;
+    --color-ink: 255 255 255;
+    --color-surface: 255 255 255;
+    --color-raised: 233 239 232;
+    --color-line: 202 213 202;
+    --color-cream: 24 43 33;
+    --color-gold: 119 76 12;
+    --color-silver: 55 76 62;
+    --color-mute: 75 94 80;
+    --color-accent: 42 100 65;
+    --color-danger: 157 45 38;
+    --color-accent-ink: 255 255 255;
   }
-
-  input,
-  select,
-  textarea {
+  :root[data-theme="dark"] {
     color-scheme: dark;
+    --color-bg: 18 27 22;
+    --color-ink: 24 36 28;
+    --color-surface: 29 43 33;
+    --color-raised: 39 56 43;
+    --color-line: 65 84 69;
+    --color-cream: 239 245 237;
+    --color-gold: 238 198 112;
+    --color-silver: 200 216 201;
+    --color-mute: 168 188 170;
+    --color-accent: 162 216 172;
+    --color-danger: 255 158 147;
+    --color-accent-ink: 20 39 24;
   }
-
-  ::selection {
-    background: #c9b458;
-    color: #0d0d0d;
-  }
+  html { -webkit-text-size-adjust: 100%; }
+  body { @apply m-0 bg-bg font-sans text-cream antialiased; font-size: 1rem; line-height: 1.5; }
+  button, input, select, textarea { font: inherit; }
+  button { min-height: 44px; }
+  input, select, textarea { min-height: 44px; }
+  :focus-visible { outline: 3px solid rgb(var(--color-accent)); outline-offset: 3px; }
+  ::selection { background: rgb(var(--color-accent)); color: rgb(var(--color-accent-ink)); }
 }
-
 @layer components {
   .field {
-    @apply w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-sm text-cream placeholder-mute transition;
-    @apply focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/40;
+    @apply w-full rounded-xl border border-line bg-ink px-3 py-2 text-cream placeholder-mute;
+    min-height: 44px;
   }
-
   .btn {
-    @apply inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-sm font-semibold transition-all duration-150;
-    @apply disabled:cursor-not-allowed disabled:opacity-40;
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 font-semibold transition-colors;
+    min-height: 44px;
   }
-
-  .btn-primary {
-    @apply btn bg-accent font-bold text-ink shadow-sm;
-    @apply hover:brightness-105 active:scale-[0.98];
-  }
-
-  .btn-secondary {
-    @apply btn border border-line bg-raised text-silver;
-    @apply hover:border-accent/50 hover:bg-line active:scale-[0.98];
-  }
-
-  .btn-ghost {
-    @apply btn border border-line text-silver;
-    @apply hover:border-line hover:bg-raised hover:text-cream active:scale-[0.98];
-  }
-
-  .card {
-    @apply rounded-2xl border border-line bg-surface shadow-sm;
-    transition: border-color 180ms ease, background-color 180ms ease;
-  }
+  .btn-primary { @apply btn bg-accent text-[rgb(var(--color-accent-ink))]; }
+  .btn-secondary { @apply btn border border-line bg-raised text-cream; }
+  .btn-ghost { @apply btn border border-line bg-surface text-silver; }
+  .btn-ghost:hover, .btn-secondary:hover { @apply bg-raised text-cream; }
+  .btn:disabled, .field:disabled { @apply cursor-not-allowed opacity-60; }
+  .card { @apply rounded-2xl border border-line bg-surface shadow-sm; }
 }
-
-/* Minimal neutral scrollbar */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+@layer utilities {
+  .no-scrollbar { scrollbar-width: none; }
+  .no-scrollbar::-webkit-scrollbar { display: none; }
 }
-
-::-webkit-scrollbar-track {
-  background: #121212;
+.app-tabs { padding-bottom: env(safe-area-inset-bottom, 0px); }
+.app-tabs button { min-height: 52px; }
+@media (max-width: 639px) {
+  .app-tabs {
+    position: fixed; z-index: 30; bottom: 0; left: 0; right: 0;
+    margin: 0; background: rgb(var(--color-surface)); border-top: 1px solid rgb(var(--color-line));
+  }
+  .app-content { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); }
+  .calendar-scroll { overflow-x: auto; }
+  .calendar-grid { min-width: 308px; }
 }
-
-::-webkit-scrollbar-thumb {
-  background: #2e2e2e;
-  border-radius: 9999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: #4a4a4a;
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }

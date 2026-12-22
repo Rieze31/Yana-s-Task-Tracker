@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { supabase, configured } from './supabase'
 import { applyOperation, replay, descendants, isPending, CACHE_KEY, QUEUE_KEY } from './sync'
 import { readPreferences } from './preferences'
+import { Icon } from './Icon'
 import { exportExcel } from './exportExcel'
 import { VERSES, QUOTES } from './content'
 import {
@@ -16,7 +17,7 @@ const TITLE = "Baby Yana's Task Tracker"
 
 /* Palette taken from the PLM Student Commission on Audit seal:
    deep green, cream, antique gold, silver. */
-const STATUS_HEX = ['#c4c4c4', '#c9b458', '#ededed'] // order: first, middle, last status
+const STATUS_HEX = ['#64748b', '#0274ae', '#16804b'] // order: first, middle, last status
 const sc = (s) => STATUS_HEX[Math.max(0, ORDER.indexOf(s))]
 const DANGER = '#e0806f'
 
@@ -71,13 +72,13 @@ function Check({ on, onClick, label, size = 'h-6 w-6' }) {
       aria-label={label}
       aria-pressed={on}
       onClick={onClick}
-      className={`relative shrink-0 rounded-full border-2 transition before:absolute before:-inset-2 before:content-[''] ${size} ${
-        on ? 'border-accent bg-accent' : 'border-mute hover:border-accent'
-      }`}
+      className="relative grid h-11 w-11 shrink-0 place-items-center rounded-full"
     >
+      <span aria-hidden="true" className={`relative rounded-full border-2 ${size} ${on ? 'border-accent bg-accent' : 'border-mute'}`}>
       {on && (
         <span className="absolute left-1/2 top-[46%] h-[9px] w-[5px] -translate-x-1/2 -translate-y-1/2 rotate-45 border-b-2 border-r-2 border-ink" />
       )}
+      </span>
     </button>
   )
 }
@@ -107,7 +108,7 @@ function PriorityPicker({ value, onChange }) {
             key={k}
             onClick={() => onChange(k)}
             aria-pressed={active}
-            className={`min-h-[42px] rounded-xl border px-1 text-xs font-bold transition ${
+            className={`min-h-[44px] rounded-xl border px-1 text-xs font-bold transition ${
               active ? activeCls : 'border-line bg-surface text-mute hover:text-cream'
             }`}
           >
@@ -464,7 +465,7 @@ function TaskRow({ task, subs, showDate, board, onOpen, onUpdate }) {
           </div>
         )}
       </div>
-      <span className={`shrink-0 text-[11px] font-bold ${PRI_TEXT[task.priority || 'medium']}`}>{pri.short}</span>
+      <span className={`shrink-0 text-xs font-bold ${PRI_TEXT[task.priority || 'medium']}`}>{pri.short}</span>
     </li>
   )
 }
@@ -526,7 +527,7 @@ function TaskDetail({ task, subs, onBack, onUpdate, onRemove, onAddSub }) {
             </div>
 
             <div className="mt-3 flex flex-wrap items-center gap-2.5 text-xs">
-              <span className={`rounded-full border px-2.5 py-1 text-[11px] font-bold ${pri.cls}`}>{pri.label}</span>
+              <span className={`rounded-full border px-2.5 py-1 text-xs font-bold ${pri.cls}`}>{pri.label}</span>
               {task.task_date && (
                 <span className={overdue && !task.deadline ? 'text-danger' : 'text-silver'}>
                   Scheduled {fmtShort(task.task_date)}
@@ -556,10 +557,10 @@ function TaskDetail({ task, subs, onBack, onUpdate, onRemove, onAddSub }) {
                   type="button"
                   onClick={() => onUpdate(task.id, { status: s })}
                   aria-pressed={task.status === s}
-                  className="min-h-[42px] rounded-lg border px-1 text-xs font-bold transition"
+                  className="min-h-[44px] rounded-lg border px-1 text-xs font-bold transition"
                   style={
                     task.status === s
-                      ? { background: sc(s), borderColor: sc(s), color: '#0d0d0d' }
+                      ? { background: sc(s), borderColor: sc(s), color: '#ffffff' }
                       : { borderColor: '#2e2e2e', color: '#8a8a8a' }
                   }
                 >
@@ -608,7 +609,7 @@ function TaskDetail({ task, subs, onBack, onUpdate, onRemove, onAddSub }) {
                   label={sDone ? 'Mark sub-task as to do' : 'Mark sub-task as done'}
                   onClick={() => onUpdate(s.id, { status: sDone ? 'todo' : 'done' })}
                 />
-                <span className={`min-w-0 flex-1 break-words text-[15px] ${sDone ? 'text-mute line-through' : 'text-cream'}`}>{s.title}</span>
+                <span className={`min-w-0 flex-1 break-words text-base ${sDone ? 'text-mute line-through' : 'text-cream'}`}>{s.title}</span>
                 <button type="button" onClick={() => onRemove(s.id)} className="shrink-0 px-2 py-1.5 text-xs text-mute hover:text-danger">
                   Remove
                 </button>
@@ -702,8 +703,9 @@ function CalendarView({ tasks, subsOf, onSelectDate }) {
         </div>
       </div>
 
-      <div className="card p-2.5 sm:p-5">
-        <div className="mb-2 grid grid-cols-7 text-center text-[11px] font-bold text-mute sm:text-xs">
+      <div className="card calendar-scroll p-2.5 sm:p-5">
+        <div className="calendar-grid">
+        <div className="mb-2 grid grid-cols-7 text-center text-xs font-bold text-mute sm:text-xs">
           {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
             <span key={d}>{d}</span>
           ))}
@@ -742,6 +744,7 @@ function CalendarView({ tasks, subsOf, onSelectDate }) {
             )
           })}
         </div>
+        </div>
       </div>
 
       <div className="card p-3.5 sm:p-5">
@@ -778,7 +781,7 @@ function CalendarView({ tasks, subsOf, onSelectDate }) {
                     <p className={`text-xs font-bold ${isDue && !done ? 'text-gold' : 'text-silver'}`}>
                       {clock ? fmtTime(clock) : 'Any time'}
                     </p>
-                    <p className="mt-0.5 text-[10px] font-bold uppercase text-mute">{isDue ? 'Due' : 'Scheduled'}</p>
+                    <p className="mt-0.5 text-xs font-bold uppercase text-mute">{isDue ? 'Due' : 'Scheduled'}</p>
                   </div>
 
                   <div className="min-w-0 flex-1">
@@ -789,10 +792,10 @@ function CalendarView({ tasks, subsOf, onSelectDate }) {
                       </span>
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-1.5 pl-4 text-xs">
-                      <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${PRI[t.priority || 'medium'].cls}`}>
+                      <span className={`rounded-full border px-2 py-0.5 text-xs font-bold ${PRI[t.priority || 'medium'].cls}`}>
                         {PRI[t.priority || 'medium'].short}
                       </span>
-                      <span className="rounded border px-2 py-0.5 text-[10px] font-bold" style={{ borderColor: sc(t.status), color: sc(t.status) }}>
+                      <span className="rounded border px-2 py-0.5 text-xs font-bold" style={{ borderColor: sc(t.status), color: sc(t.status) }}>
                         {LABEL[t.status]}
                       </span>
                       {sCount && <span className="text-silver">{sCount}</span>}
@@ -815,7 +818,7 @@ function CalendarView({ tasks, subsOf, onSelectDate }) {
                 key={k}
                 onClick={() => setListSort(k)}
                 aria-pressed={listSort === k}
-                className={`min-h-[40px] px-3 transition ${listSort === k ? 'bg-raised text-cream' : 'text-mute'}`}
+                className={`min-h-[44px] px-3 transition ${listSort === k ? 'bg-raised text-cream' : 'text-mute'}`}
               >
                 {label}
               </button>
@@ -840,7 +843,7 @@ function CalendarView({ tasks, subsOf, onSelectDate }) {
                     <Dot s={t.status} />
                     <span className="truncate text-sm font-bold text-cream">{t.title}</span>
                   </div>
-                  <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${PRI[t.priority || 'medium'].cls}`}>
+                  <span className={`shrink-0 rounded-full border px-2 py-0.5 text-xs font-bold ${PRI[t.priority || 'medium'].cls}`}>
                     {PRI[t.priority || 'medium'].short}
                   </span>
                 </div>
@@ -939,7 +942,7 @@ function MonthlyReport({ tasks }) {
                     {m.done > 0 && <div style={{ height: `${(m.done / Math.max(1, m.total)) * 100}%`, background: '#35e69a' }} />}
                   </div>
                 </div>
-                <span className={`text-[10px] sm:text-xs ${selectedMonth === m.key ? 'font-extrabold text-accent' : 'text-mute group-hover:text-cream'}`}>{m.short}</span>
+                <span className={`text-xs sm:text-xs ${selectedMonth === m.key ? 'font-extrabold text-accent' : 'text-mute group-hover:text-cream'}`}>{m.short}</span>
               </button>
             ))}
           </div>
@@ -1180,7 +1183,7 @@ function ReadingDetail({ subject, chapters, onBack, onUpdate, onRemove, onAddCha
                   onClick={() => onUpdate(c.id, { status: cDone ? 'todo' : 'done' })}
                 />
                 <div className="min-w-0 flex-1">
-                  <p className={`break-words text-[15px] ${cDone ? 'text-mute line-through' : 'text-cream'}`}>{c.title}</p>
+                  <p className={`break-words text-base ${cDone ? 'text-mute line-through' : 'text-cream'}`}>{c.title}</p>
                   {c.deadline && (
                     <p className={`text-xs font-semibold ${late ? 'text-danger' : 'text-gold'}`}>
                       Due {fmtDeadline(c.deadline)}{late ? '  (Overdue)' : ''}
@@ -1201,7 +1204,7 @@ function ReadingDetail({ subject, chapters, onBack, onUpdate, onRemove, onAddCha
             <span className="flex-1" />
             <button type="submit" className="btn-secondary shrink-0">Add</button>
           </div>
-          <p className="text-[11px] text-mute">Deadline is optional.</p>
+          <p className="text-xs text-mute">Deadline is optional.</p>
         </form>
       </div>
     </section>
@@ -1378,7 +1381,7 @@ function Focus() {
           />
         </label>
       </div>
-      <p className="-mt-4 w-full text-center text-[11px] text-mute">Edit the durations while paused. Your settings are saved on this device.</p>
+      <p className="-mt-4 w-full text-center text-xs text-mute">Edit the durations while paused. Your settings are saved on this device.</p>
 
       <div className="relative aspect-square w-full max-w-[15rem]">
         <svg viewBox="0 0 220 220" className="h-full w-full -rotate-90">
@@ -1715,10 +1718,8 @@ export default function App() {
     setQ('')
   }
 
-  const tabCls = (on) =>
-    `min-h-[44px] border-b-2 px-1 text-xs font-bold transition sm:text-sm ${
-      on ? 'border-accent text-cream' : 'border-transparent text-mute hover:text-cream'
-    }`
+  const navigation = [['daily', 'Planner'], ['calendar', 'Calendar'], ['garden', 'Garden'], ['report', 'Report'], ['more', 'More']]
+  const selectedNav = ['readings', 'focus', 'settings'].includes(view) ? 'more' : view
 
   const renderItem = (t, board, withDate = false) => (
     <TaskRow
@@ -1733,7 +1734,7 @@ export default function App() {
   )
 
   return (
-    <main className="mx-auto flex min-h-[100dvh] w-full max-w-4xl flex-col px-3 pb-[calc(2.5rem+env(safe-area-inset-bottom))] pt-[calc(1rem+env(safe-area-inset-top))] sm:px-6 sm:pt-8">
+    <main className="app-content mx-auto flex min-h-[100dvh] w-full max-w-5xl flex-col px-3 pb-10 pt-[calc(1rem+env(safe-area-inset-top))] sm:px-6 sm:pt-8">
       {welcome && <Welcome onClose={() => setWelcome(false)} />}
 
       <header className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -1748,16 +1749,12 @@ export default function App() {
         </div>
       </header>
 
-      <nav className="mb-5 grid grid-cols-5 border-b border-line" role="tablist">
-        {[
-          ['daily', 'Planner'],
-          ['calendar', 'Calendar'],
-          ['report', 'Report'],
-          ['readings', 'Readings'],
-          ['focus', 'Pomodoro'],
-        ].map(([v, label]) => (
-          <button key={v} role="tab" aria-selected={view === v} className={tabCls(view === v)} onClick={() => goTab(v)}>
-            {label}
+      <nav className="app-tabs mb-5 grid grid-cols-5 gap-1 sm:rounded-2xl sm:border sm:border-line sm:bg-surface sm:p-1" aria-label="Main navigation">
+        {navigation.map(([v, label]) => (
+          <button key={v} aria-current={selectedNav === v ? 'page' : undefined}
+            className={`flex min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1 text-xs font-semibold sm:flex-row sm:gap-2 sm:text-sm ${selectedNav === v ? 'bg-raised text-accent' : 'text-mute hover:bg-raised'}`}
+            onClick={() => goTab(v)}>
+            <Icon name={v} />{label}
           </button>
         ))}
       </nav>
@@ -1812,6 +1809,17 @@ export default function App() {
         )}
 
         {view === 'report' && <MonthlyReport tasks={tasks} />}
+
+        {view === 'more' && (
+          <section className="space-y-3">
+            <h2 className="text-xl font-bold">More</h2>
+            {[['readings', 'Readings'], ['focus', 'Focus timer'], ['settings', 'Settings']].map(([key, label]) => (
+              <button key={key} className="card flex w-full items-center gap-3 p-4 text-left font-semibold" onClick={() => goTab(key)}>
+                <Icon name={key} />{label}
+              </button>
+            ))}
+          </section>
+        )}
 
         {view === 'readings' && <Readings items={readingsList} subsOf={subsOf} onAdd={add} onOpen={openItem} />}
 
@@ -1885,7 +1893,7 @@ export default function App() {
                     <button
                       key={l}
                       onClick={() => setLayout(l)}
-                      className={`min-h-[42px] px-4 capitalize transition ${layout === l ? 'bg-raised text-cream' : 'text-mute'}`}
+                      className={`min-h-[44px] px-4 capitalize transition ${layout === l ? 'bg-raised text-cream' : 'text-mute'}`}
                     >
                       {l}
                     </button>
@@ -1911,13 +1919,13 @@ export default function App() {
                   role="tab"
                   aria-selected={filter === s}
                   onClick={() => setFilter(s)}
-                  className={`flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-full border px-3.5 text-xs font-bold transition ${
+                  className={`flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full border px-3.5 text-xs font-bold transition ${
                     filter === s ? 'border-accent bg-accent/15 text-cream' : 'border-line text-mute hover:text-cream'
                   }`}
                 >
                   {s !== 'all' && <Dot s={s} />}
                   {s === 'all' ? 'All' : LABEL[s]}
-                  <span className="text-[10px] text-mute">{s === 'all' ? baseTasks.length : counts[s] || 0}</span>
+                  <span className="text-xs text-mute">{s === 'all' ? baseTasks.length : counts[s] || 0}</span>
                 </button>
               ))}
             </div>
@@ -1972,7 +1980,7 @@ export default function App() {
                       <h3 className="mb-3 flex items-center gap-2 text-xs font-bold text-silver">
                         <Dot s={s} />
                         {LABEL[s]}
-                        <span className="ml-auto rounded-full bg-raised px-2 py-0.5 text-[10px] text-mute">{items.length}</span>
+                        <span className="ml-auto rounded-full bg-raised px-2 py-0.5 text-xs text-mute">{items.length}</span>
                       </h3>
                       <ul className="space-y-2">{items.map((t) => renderItem(t, true))}</ul>
                       {items.length === 0 && <p className="py-6 text-center text-xs text-mute">Nothing here</p>}

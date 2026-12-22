@@ -1,23 +1,7 @@
-
-/** Modern forest green, sage, and warm ivory palette. */
+const colors = Object.fromEntries(['bg','ink','surface','raised','line','cream','gold','silver','mute','accent','danger'].map(k => [k, 'rgb(var(--color-'+k+') / <alpha-value>)']))
+/** Semantic colors follow the selected appearance. */
 export default {
   content: ['./index.html', './src/**/*.{js,jsx}'],
-  theme: {
-    extend: {
-      colors: {
-        bg: '#121212',
-        ink: '#0d0d0d',
-        surface: '#1a1a1a',
-        raised: '#222222',
-        line: '#2e2e2e',
-        cream: '#ededed',
-        gold: '#c9b458',
-        silver: '#c4c4c4',
-        mute: '#8a8a8a',
-        accent: '#e8e8e8',
-        danger: '#e0806f',
-      },
-    },
-  },
+  theme: { extend: { colors, fontSize: { xs: ['0.875rem', { lineHeight: '1.25rem' }] }, fontFamily: { sans: ['-apple-system','BlinkMacSystemFont','"Segoe UI"','system-ui','sans-serif'] } } },
   plugins: [],
 }
