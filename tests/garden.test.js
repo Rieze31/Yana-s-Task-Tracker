@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { gardenEntries, movePeriod, periodStart, treeModel, TREE_MODELS, shuffledSlots, soilLayout, treePositions } from '../src/gardenUtils.js'
+import { gardenEntries, movePeriod, periodStart, treeModel, TREE_MODELS, shuffledSlots, cellKey, reconcileGardenPositions, gardenTerrain, moveGardenTree } from '../src/gardenUtils.js'
 
 test('period navigation crosses year and week boundaries', () => {
   assert.equal(periodStart('2027-01-03','weekly'),'2026-12-28')
@@ -19,36 +19,30 @@ test('tree models and placement are stable, varied and exclude 88–91', () => {
   assert.equal(new Set(shuffledSlots(12, '2026-12-22')).size, 12)
 })
 
-test('one continuous patch grows with every completion and optional bare soil', () => {
-  for (const count of [0, 1, 2, 14, 25, 120]) {
-    const entries = Array.from({length: count}, (_, i) => ({id: String(i)}))
-    const tiles = soilLayout(count, 3)
-    assert.equal(tiles.length, Math.max(1, count) + 3)
-    const positions = treePositions(entries, tiles, 'day')
-    assert.equal(positions.size, count)
-    assert.ok([...positions.keys()].every(i => tiles.some(t => t.index === i)))
-    const seen = new Set(['0,0'])
-    let previous = 0
-    while (previous !== seen.size) {
-      previous = seen.size
-      for (const {x,y} of tiles) {
-        if ([`${x-1},${y}`,`${x+1},${y}`,`${x},${y-1}`,`${x},${y+1}`].some(k => seen.has(k))) seen.add(`${x},${y}`)
-      }
-    }
-    assert.equal(seen.size, tiles.length)
-  }
-  assert.equal(soilLayout(14).length, 14)
-  assert.equal(soilLayout(14, -5).length, 14)
+test('positions survive period filtering and new completions', () => {
+  const entries = Array.from({length: 120}, (_, i) => ({id: String(i)}))
+  const initial = reconcileGardenPositions(entries)
+  const expanded = reconcileGardenPositions([...entries, {id:'new'}], initial)
+  for (const entry of entries) assert.deepEqual(expanded[entry.id], initial[entry.id])
+  assert.equal(new Set(Object.values(expanded).map(cellKey)).size, 121)
+  assert.deepEqual(reconcileGardenPositions(entries, initial), initial)
+  const daily = entries.slice(0, 3).map(t => initial[t.id])
+  const yearly = entries.map(t => initial[t.id])
+  assert.deepEqual(daily, yearly.slice(0, 3))
 })
 
-test('monthly tree positions remain grouped by local week', () => {
-  const entries = [
-    {id:'a',localDate:'2026-12-01'}, {id:'b',localDate:'2026-12-02'},
-    {id:'c',localDate:'2026-12-09'},
-  ]
-  const positions = treePositions(entries, soilLayout(entries.length), 'month', true)
-  assert.equal(positions.size, 3)
-  assert.equal(positions.get(2).id, 'c')
+test('custom positions persist and occupied or invalid moves are rejected', () => {
+  const entries = [{id:'a'}, {id:'b'}]
+  const positions = reconcileGardenPositions(entries, {a:{x:0,y:0}, b:{x:1,y:0}})
+  const tiles = gardenTerrain(positions, 3)
+  const moved = moveGardenTree(positions, 'a', {x:0,y:1}, tiles)
+  assert.deepEqual(moved.a, {x:0,y:1})
+  assert.deepEqual(reconcileGardenPositions(entries, moved), moved)
+  assert.equal(moveGardenTree(positions, 'a', {x:1,y:0}, tiles), null)
+  assert.equal(moveGardenTree(positions, 'a', {x:-1,y:0}, tiles), null)
+  assert.ok(tiles.length > gardenTerrain(positions).length)
+  const repaired = reconcileGardenPositions(entries, {a:{x:0,y:0}, b:{x:0,y:0}})
+  assert.notEqual(cellKey(repaired.a), cellKey(repaired.b))
 })
 
 test('garden excludes undated tasks and reading chapters', () => {

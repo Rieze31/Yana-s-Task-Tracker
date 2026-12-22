@@ -1,67 +1,155 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { today, fmtLong, fmtMonth, fmtShort, shiftDate, weekStart } from './lib'
-import { gardenEntries, periodStart, movePeriod, treeModel, treePositions, soilLayout, TREE_MODELS } from './gardenUtils'
+import {
+  gardenEntries, periodStart, movePeriod, treeModel, TREE_MODELS, cellKey,
+  reconcileGardenPositions, gardenTerrain, moveGardenTree,
+} from './gardenUtils'
 
-function readExtraSoil() {
-  try {
-    return Math.max(0, Math.min(100, Math.floor(Number(localStorage.getItem('yana-garden-extra-soil')) || 0)))
-  } catch { return 0 }
+const POSITION_KEY = 'yana-garden-tree-positions'
+const EXTRA_KEY = 'yana-garden-extra-soil'
+function readSaved(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) ?? fallback } catch { return fallback }
+}
+function save(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)) } catch {}
 }
 
-function GardenPatch({ entries, extra = 0, seed, groupWeeks = false, compact = false }) {
-  const tiles = soilLayout(entries.length, extra)
-  const trees = treePositions(entries, tiles, seed, groupWeeks)
-  const occupied = new Set(tiles.map(t => `${t.x},${t.y}`))
-  const point = (x, y) => [(x-y)*25, (x+y)*12.5]
-  const corner = (x, y) => point(x-.5, y-.5)
-  const poly = points => points.map(p => p.join(',')).join(' ')
-  const down = ([x,y]) => [x,y+9]
+const HALF_X = 56, HALF_Y = 28
+const point = (x, y) => [(x-y)*HALF_X, (x+y)*HALF_Y]
+const corner = (x, y) => point(x-.5, y-.5)
+const polygon = points => points.map(p => p.join(',')).join(' ')
+const down = ([x,y]) => [x,y+12]
+const DIRECTIONS = {
+  ArrowLeft: [-1,0], ArrowRight: [1,0], ArrowUp: [0,-1], ArrowDown: [0,1],
+}
+
+function GardenCanvas({ entries, positions, tiles, arranging, selected, onSelect, onMove }) {
+  const svgRef = useRef(null)
+  const drag = useRef(null)
+  const [preview, setPreview] = useState(null)
+  const tileSet = useMemo(() => new Set(tiles.map(cellKey)), [tiles])
+  const trees = new Map(entries.filter(t => positions[t.id]).map(t => [cellKey(positions[t.id]), t]))
   const maxX = Math.max(...tiles.map(t => t.x)), maxY = Math.max(...tiles.map(t => t.y))
-  const minX = -maxY*25-48, width = (maxX+maxY)*25+96
-  const minY = -48, height = (maxX+maxY)*12.5+72
-  const svg = <svg viewBox={`${minX} ${minY} ${width} ${height}`} role="img"
-    aria-label={`Garden with ${entries.length} ${entries.length === 1 ? 'tree' : 'trees'} and ${tiles.length} ${tiles.length === 1 ? 'soil tile' : 'soil tiles'}`}
-    style={compact ? undefined : {
-      minWidth: Math.min(2400, Math.max(280, width*.85)),
-      maxHeight: Math.min(650, Math.max(260, Math.sqrt(tiles.length)*125)),
-    }}
-    className={compact ? 'w-full' : 'mx-auto block w-full'}>
-    {tiles.map(({x,y,index}) => {
-      const [cx,cy] = point(x,y)
-      const [back,right,front,left] = [corner(x,y),corner(x+1,y),corner(x+1,y+1),corner(x,y+1)]
-      const entry = trees.get(index)
-      const model = entry && treeModel(entry)
-      return <g key={index}>
-        {!occupied.has(`${x+1},${y}`) && <polygon points={poly([right,front,down(front),down(right)])} fill="#765331" stroke="#634426" />}
-        {!occupied.has(`${x},${y+1}`) && <polygon points={poly([front,left,down(left),down(front)])} fill="#946940" stroke="#735434" />}
-        <polygon points={poly([back,right,front,left])} fill={['#b58a5e','#bc9268','#b98e63'][index%3]} stroke="#987048" strokeWidth=".8" />
-        <path d={`M${cx-12} ${cy+1} l3 1 m18 -5 l3 1`} stroke="#89623e" strokeWidth="1.2" strokeLinecap="round" />
-        {entry && <g>
-          <title>{TREE_MODELS[model]} for {entry.title}</title>
-          <ellipse cx={cx} cy={cy+3} rx="11" ry="4" fill="#5f4228" opacity=".3" />
-          <image href={`/garden-trees/tree-${model}.webp`} x={cx-23} y={cy-48} width="46" height="51" preserveAspectRatio="xMidYMax meet" />
-        </g>}
-      </g>
-    })}
-  </svg>
-  return compact ? svg : <div className="overflow-auto" style={{ maxHeight: '70vh' }}>{svg}</div>
+  const minX = -(maxY+1)*HALF_X-12
+  const minY = -HALF_Y-68
+  const width = (maxX+maxY+2)*HALF_X+24
+  const height = (maxX+maxY+1)*HALF_Y+120
+  const targetAt = event => {
+    const svg = svgRef.current, matrix = svg?.getScreenCTM()
+    if (!matrix) return null
+    const p = svg.createSVGPoint()
+    p.x = event.clientX; p.y = event.clientY
+    const local = p.matrixTransform(matrix.inverse())
+    const target = {
+      x: Math.round((local.x/HALF_X + local.y/HALF_Y)/2),
+      y: Math.round((local.y/HALF_Y - local.x/HALF_X)/2),
+    }
+    return tileSet.has(cellKey(target)) ? target : null
+  }
+  const startDrag = (event, entry) => {
+    if (!arranging || event.button !== 0) return
+    event.preventDefault()
+    onSelect(entry.id)
+    drag.current = { id: entry.id, pointer: event.pointerId, target: positions[entry.id] }
+    svgRef.current.setPointerCapture(event.pointerId)
+  }
+  const handleMove = event => {
+    if (!drag.current || event.pointerId !== drag.current.pointer) return
+    const target = targetAt(event)
+    drag.current.target = target
+    setPreview(target)
+  }
+  const finishDrag = event => {
+    if (!drag.current || event.pointerId !== drag.current.pointer) return
+    const { id, target } = drag.current
+    drag.current = null
+    setPreview(null)
+    if (target) onMove(id, target)
+  }
+  const cancelDrag = () => { drag.current = null; setPreview(null) }
+  return <div className="overflow-auto rounded-xl border border-line bg-surface"
+    style={{ height: 'clamp(340px, 55vh, 620px)' }} aria-label="Garden workspace">
+    <svg ref={svgRef} viewBox={`${minX} ${minY} ${width} ${height}`}
+      role="group" aria-label={`Garden, ${entries.length} trees in this period`}
+      style={{ width: `max(100%, ${width}px)`, height: `max(100%, ${height}px)`, touchAction: arranging ? 'none' : 'auto' }}
+      onPointerMove={handleMove} onPointerUp={finishDrag} onPointerCancel={cancelDrag}>
+      {tiles.map(({x,y}) => {
+        const [cx,cy] = point(x,y)
+        const [back,right,front,left] = [corner(x,y),corner(x+1,y),corner(x+1,y+1),corner(x,y+1)]
+        const entry = trees.get(cellKey({x,y}))
+        const active = preview && cellKey(preview) === cellKey({x,y})
+        return <g key={cellKey({x,y})}>
+          {!tileSet.has(cellKey({x:x+1,y})) && <polygon points={polygon([right,front,down(front),down(right)])} fill="#785333" stroke="#65452b" />}
+          {!tileSet.has(cellKey({x,y:y+1})) && <polygon points={polygon([front,left,down(left),down(front)])} fill="#93683d" stroke="#745132" />}
+          <polygon points={polygon([back,right,front,left])}
+            fill={['#8fbe76','#96c77d','#86b96e'][(x+2*y)%3]} stroke="#6c9e58" strokeWidth="1.2" />
+          <path d={`M${cx-27} ${cy+3} l-3 -6 m3 6 l4 -7 M${cx+22} ${cy+8} l3 -6`}
+            fill="none" stroke="#629b50" strokeWidth="1.8" strokeLinecap="round" />
+          {(active || (arranging && entry?.id === selected)) &&
+            <polygon points={polygon([back,right,front,left])} fill="#f7ce38" fillOpacity=".35" stroke="#f7ce38" strokeWidth="2.5" />}
+          {entry && <g role={arranging ? 'button' : undefined} tabIndex={arranging ? 0 : undefined}
+            aria-label={arranging ? `${entry.title}, ${TREE_MODELS[treeModel(entry)]}` : undefined}
+            onPointerDown={e => startDrag(e, entry)}
+            onFocus={() => arranging && onSelect(entry.id)}
+            onClick={() => arranging && onSelect(entry.id)}
+            onKeyDown={e => {
+              if (!arranging) return
+              if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(entry.id) }
+              if (DIRECTIONS[e.key]) {
+                e.preventDefault(); onSelect(entry.id)
+                const [dx,dy] = DIRECTIONS[e.key], p = positions[entry.id]
+                onMove(entry.id, { x:p.x+dx, y:p.y+dy })
+              }
+            }}
+            style={{ cursor: arranging ? 'grab' : 'default' }}>
+            <title>{TREE_MODELS[treeModel(entry)]} for {entry.title}</title>
+            <ellipse cx={cx} cy={cy+4} rx="13" ry="5" fill="#426d38" opacity=".3" />
+            <image href={`/garden-trees/tree-${treeModel(entry)}.webp`} x={cx-25} y={cy-51}
+              width="50" height="55" preserveAspectRatio="xMidYMax meet" />
+            {arranging && <rect x={cx-27} y={cy-53} width="54" height="60" fill="transparent" />}
+          </g>}
+        </g>
+      })}
+    </svg>
+  </div>
 }
 
 export default function Garden({ tasks }) {
   const [period, setPeriod] = useState('daily')
   const [anchor, setAnchor] = useState(today)
-  const [extra, setExtra] = useState(readExtraSoil)
+  const [extra, setExtra] = useState(() => Math.max(0, Math.min(100, Math.floor(Number(readSaved(EXTRA_KEY, 0)) || 0))))
+  const [saved, setSaved] = useState(() => readSaved(POSITION_KEY, {}))
+  const [arranging, setArranging] = useState(false)
+  const [selectedId, setSelectedId] = useState(null)
+  const [notice, setNotice] = useState('')
   const { dated, undated } = useMemo(() => gardenEntries(tasks), [tasks])
+  const positions = useMemo(() => reconcileGardenPositions(dated, saved), [dated, saved])
+  const tiles = useMemo(() => gardenTerrain(positions, extra), [positions, extra])
+  useEffect(() => {
+    setSaved(current => {
+      const next = { ...current, ...positions }
+      return JSON.stringify(current) === JSON.stringify(next) ? current : next
+    })
+  }, [positions])
+  useEffect(() => { save(POSITION_KEY, saved) }, [saved])
+  useEffect(() => { save(EXTRA_KEY, extra) }, [extra])
   const start = periodStart(anchor, period), end = movePeriod(start, period, 1)
   const entries = dated.filter(t => t.localDate >= start && t.localDate < end)
+  const selected = entries.some(t => t.id === selectedId) ? selectedId : entries[0]?.id
   const label = period === 'daily' ? fmtLong(start) : period === 'weekly'
     ? `${fmtShort(start)} – ${fmtShort(shiftDate(end,-1))}`
     : period === 'monthly' ? fmtMonth(start.slice(0,7)) : start.slice(0,4)
   const weeks = period === 'monthly' ? [...new Set(entries.map(t => weekStart(t.localDate)))] : []
-  const changeExtra = value => {
-    const next = Math.max(0, Math.min(100, value))
-    setExtra(next)
-    try { localStorage.setItem('yana-garden-extra-soil', String(next)) } catch {}
+  const move = (id, target) => {
+    const next = moveGardenTree(positions, id, target, tiles)
+    if (!next) { setNotice('Choose an empty grass tile inside the garden.'); return }
+    setSaved(next)
+    setNotice('Tree position saved on this device.')
+  }
+  const moveSelected = ([dx,dy]) => {
+    if (!selected) return
+    const p = positions[selected]
+    move(selected, { x:p.x+dx, y:p.y+dy })
   }
   return <section className="space-y-4" aria-labelledby="garden-title">
     <div>
@@ -71,7 +159,7 @@ export default function Garden({ tasks }) {
     <div className="grid grid-cols-4 gap-1 rounded-2xl border border-line bg-surface p-1">
       {['daily','weekly','monthly','yearly'].map(p => <button key={p} aria-pressed={period === p}
         className={`rounded-xl px-1 text-sm font-semibold capitalize ${period === p ? 'bg-raised text-accent' : 'text-mute'}`}
-        onClick={() => setPeriod(p)}>{p}</button>)}
+        onClick={() => { setPeriod(p); setNotice('') }}>{p}</button>)}
     </div>
     <div className="card space-y-3 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -83,34 +171,49 @@ export default function Garden({ tasks }) {
         <p role="status" className="font-semibold text-accent">{entries.length} {entries.length === 1 ? 'completion' : 'completions'}</p>
         <button className="btn-ghost" onClick={() => setAnchor(today())}>Current period</button>
       </div>
-      {period !== 'yearly' && <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm text-mute">Extra soil tiles</span>
-        <button className="btn-ghost" aria-label="Remove extra soil tile" disabled={!extra} onClick={() => changeExtra(extra-1)}>−</button>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm text-mute">Extra grass tiles</span>
+        <button className="btn-ghost" aria-label="Remove extra grass tile" disabled={!extra} onClick={() => setExtra(extra-1)}>−</button>
         <span aria-live="polite">{extra}</span>
-        <button className="btn-ghost" aria-label="Add extra soil tile" disabled={extra >= 100} onClick={() => changeExtra(extra+1)}>+</button>
-        <button className="btn-ghost" onClick={() => changeExtra(0)}>Auto size</button>
+        <button className="btn-ghost" aria-label="Add extra grass tile" disabled={extra >= 100} onClick={() => setExtra(extra+1)}>+</button>
+        <button className="btn-ghost" onClick={() => setExtra(0)}>Auto size</button>
+        <button className="btn-secondary" aria-pressed={arranging}
+          onClick={() => { setArranging(!arranging); setNotice('') }}>{arranging ? 'Done arranging' : 'Arrange trees'}</button>
+      </div>
+      {arranging && <div className="space-y-2">
+        <p className="text-sm text-mute">Drag a tree to an empty grass tile, or select it and use the grid controls. Positions are saved on this device.</p>
+        {entries.length > 0 && <>
+          <label className="flex flex-wrap items-center gap-2 text-sm">Tree
+            <select className="field w-auto max-w-full" value={selected || ''} onChange={e => setSelectedId(e.target.value)}>
+              {entries.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}
+            </select>
+          </label>
+          <div className="flex flex-wrap gap-2">
+            {Object.entries(DIRECTIONS).map(([key, direction]) => <button key={key} className="btn-ghost"
+              aria-label={`Move selected tree ${key.replace('Arrow','').toLowerCase()} in grid`}
+              onClick={() => moveSelected(direction)}>{key.replace('Arrow','')}</button>)}
+          </div>
+        </>}
+        <button className="btn-ghost" onClick={() => { setSaved({}); setNotice('Automatic positions restored.') }}>Reset positions</button>
+        <p role="status" className="text-sm text-mute">{notice}</p>
       </div>}
     </div>
-    {period === 'yearly' ? <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4">
-      {Array.from({length:12}, (_,i) => {
-        const month = start.slice(0,4) + '-' + String(i+1).padStart(2,'0')
-        const trees = entries.filter(t => t.localDate.startsWith(month))
-        return <button key={month} className="card p-3 text-left" onClick={() => { setAnchor(month+'-01'); setPeriod('monthly') }}>
-          <GardenPatch entries={trees} seed={month} compact />
-          <span className="block font-bold">{fmtMonth(month)}</span>
-          <span className="text-sm text-mute">{trees.length} completed</span>
-        </button>
-      })}
-    </div> : <div className="card space-y-3 p-4 sm:p-5">
-      <GardenPatch entries={entries} extra={extra} seed={start} groupWeeks={period === 'monthly'} />
-      <p className="text-sm text-mute">
-        {entries.length} {entries.length === 1 ? 'tree' : 'trees'} · {Math.max(1, entries.length)+extra} {Math.max(1, entries.length)+extra === 1 ? 'soil tile' : 'soil tiles'}
-      </p>
-      {!entries.length && <p className="text-mute">Complete a task to plant your first tree.</p>}
+    <div className="card space-y-3 p-4 sm:p-5">
+      <GardenCanvas entries={entries} positions={positions} tiles={tiles} arranging={arranging}
+        selected={selected} onSelect={setSelectedId} onMove={move} />
+      {!entries.length && <p className="text-mute">No trees in this period yet.</p>}
       {weeks.length > 0 && <ul className="flex flex-wrap gap-3 text-sm text-mute" aria-label="Trees by week">
         {weeks.map(w => <li key={w}>Week of {fmtShort(w)} · {entries.filter(t => weekStart(t.localDate) === w).length} trees</li>)}
       </ul>}
-    </div>}
+      {period === 'yearly' && <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-4" aria-label="Months">
+        {Array.from({length:12}, (_,i) => {
+          const month = start.slice(0,4) + '-' + String(i+1).padStart(2,'0')
+          return <button key={month} className="btn-ghost" onClick={() => { setAnchor(month+'-01'); setPeriod('monthly') }}>
+            {fmtMonth(month)} · {entries.filter(t => t.localDate.startsWith(month)).length}
+          </button>
+        })}
+      </div>}
+    </div>
     {undated.length > 0 && <p className="text-sm text-mute">{undated.length} completed {undated.length === 1 ? 'task has' : 'tasks have'} no completion date and {undated.length === 1 ? 'is' : 'are'} excluded from period views.</p>}
   </section>
 }

@@ -54,32 +54,47 @@ export function gardenEntries(tasks) {
   dated.sort((a, b) => a.completed_at.localeCompare(b.completed_at) || a.id.localeCompare(b.id))
   return { dated, undated }
 }
-// One connected patch with exactly one tile per tree, plus optional bare soil.
-export function soilLayout(treeCount, extra = 0) {
-  const bare = Math.max(0, Math.min(100, Math.floor(Number(extra) || 0)))
-  const count = Math.max(1, treeCount) + bare
-  const cols = Math.ceil(Math.sqrt(count * 1.25))
-  return Array.from({ length: count }, (_, i) => ({
-    x: i % cols, y: Math.floor(i / cols), index: i,
-  })).sort((a, b) => a.x + a.y - b.x - b.y || a.y - b.y)
-}
-export function treePositions(entries, tiles, seed, groupWeeks = false) {
-  if (!groupWeeks) {
-    const slots = shuffledSlots(tiles.length, seed)
-    return new Map(entries.map((entry, i) => [tiles[slots[i]].index, entry]))
-  }
-  const positions = new Map()
-  const weeks = new Map()
+export const cellKey = ({ x, y }) => `${x},${y}`
+const validCell = p => p && Number.isInteger(p.x) && Number.isInteger(p.y) &&
+  p.x >= 0 && p.y >= 0 && p.x < 256 && p.y < 256
+
+// Positions belong to tasks, independently of the selected date range.
+export function reconcileGardenPositions(entries, saved = {}) {
+  const positions = {}, occupied = new Set()
   for (const entry of entries) {
-    const week = weekStart(entry.localDate)
-    if (!weeks.has(week)) weeks.set(week, [])
-    weeks.get(week).push(entry)
+    const p = saved[entry.id]
+    if (validCell(p) && !occupied.has(cellKey(p))) {
+      positions[entry.id] = { x: p.x, y: p.y }
+      occupied.add(cellKey(p))
+    }
   }
-  let offset = 0
-  for (const [week, group] of weeks) {
-    const slots = shuffledSlots(group.length, seed + week)
-    group.forEach((entry, i) => positions.set(tiles[offset + slots[i]].index, entry))
-    offset += group.length
+  let side = Math.max(2, ...Object.values(positions).map(p => Math.max(p.x, p.y) + 1))
+  for (const entry of entries) {
+    if (positions[entry.id]) continue
+    let free = []
+    while (!free.length) {
+      for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+        if (!occupied.has(cellKey({ x, y }))) free.push({ x, y })
+      }
+      if (!free.length) side++
+    }
+    const p = free[gardenHash(entry.id + ':' + (entry.completed_at || '')) % free.length]
+    positions[entry.id] = p
+    occupied.add(cellKey(p))
   }
   return positions
+}
+export function gardenTerrain(positions, extra = 0) {
+  const points = Object.values(positions)
+  const side = Math.max(3, Math.ceil(Math.sqrt(points.length)), ...points.map(p => Math.max(p.x, p.y) + 1))
+  const count = side * side + Math.max(0, Math.min(100, Math.floor(Number(extra) || 0)))
+  return Array.from({ length: count }, (_, i) => ({ x: i % side, y: Math.floor(i / side) }))
+    .sort((a, b) => a.x + a.y - b.x - b.y || a.y - b.y)
+}
+export function moveGardenTree(positions, id, target, tiles) {
+  if (!positions[id] || !validCell(target)) return null
+  const key = cellKey(target)
+  if (!tiles.some(t => cellKey(t) === key)) return null
+  if (Object.entries(positions).some(([other, p]) => other !== id && cellKey(p) === key)) return null
+  return { ...positions, [id]: { x: target.x, y: target.y } }
 }

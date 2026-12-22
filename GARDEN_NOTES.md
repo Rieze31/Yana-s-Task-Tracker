@@ -16,23 +16,20 @@ reading subjects and chapters. Follow parent IDs to distinguish them. Only
 done rows with a valid completion timestamp produce a tree. Count undated done
 rows separately and exclude them from period views.
 
-## Periods and soil
+## Garden workspace
 
 Convert instants to the device's local calendar date. Weeks start Monday and
-end Sunday. Monthly views group trees by Monday-starting week within one patch.
-Yearly shows twelve monthly previews, each opening its month. Previous, next
-and current period use local calendar arithmetic.
+end Sunday. Daily, weekly, monthly and yearly views filter the same garden.
+The year view includes month navigation. Each tree retains its grid position
+when switching periods. Week totals appear in the monthly view.
 
-Daily, weekly and monthly views each show one connected patch. Its soil tile
-count grows with the number of completed tasks. A user can add up to 100
-extra bare tiles or return to automatic sizing. This preference is local to
-the device. An empty garden starts with one soil tile.
-
-Choose a tree from the ordered `TREE_MODELS` list in `src/gardenUtils.js`
-using `gardenHash(id + ":" + completed_at)` modulo model count. The hash and
-shuffle algorithms in that file define shared visual behavior. Models 88–91
-from the supplied reference are excluded. Each completion adds one tree.
-Re-completing a task records a new instant and may select a new model.
+Choose a model from the ordered `TREE_MODELS` list in `src/gardenUtils.js`
+using `gardenHash(id + ":" + completed_at)` modulo model count. Models 88–91
+from the supplied reference are excluded. The automatic position algorithm
+reserves saved cells first and selects free cells using the same task hash.
+Users can drag trees or use the grid controls in Arrange trees mode. Positions
+and extra grass are saved in device local storage. They are not shared through
+Supabase. Reset positions restores the automatic arrangement.
 
 ## Synchronization
 
